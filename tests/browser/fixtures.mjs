@@ -64,7 +64,18 @@ function installManagement(editors,date){
           {...liveJob,job_id:7,job_name:'kickon-admin-resource-monitoring'},
           {...liveJob,job_id:8,job_name:'kickon-cron-history-retention',schedule:'0 0 * * *'},
         ];
-        return read('syncHealth',{checked_at:date,jobs,states:[],maintenance:[],live:{last_attempted_at:null,last_succeeded_at:null,has_error:false,running:false,leagues:[]}});
+        if(jobs.length&&window.qaInitial?.dashboardJobsGrid){
+          const extraJobs=[
+            'kickon-current-season-fixture-refresh','kickon-league-standings-refresh-v1','kickon-native-watchdog-v1',
+            'kickon-push-history-retention','kickon-push-outbox-recovery','kickon-attendance-reminder',
+            'kickon-match-prediction-settlement','kickon-official-player-stats','kickon-football-provider-usage-retention','kickon-initial-football-history-backfill',
+          ];
+          jobs.push(...extraJobs.map((job_name,index)=>({...liveJob,job_id:20+index,job_name,
+            ...(job_name==='kickon-native-watchdog-v1'?{schedule:'5 seconds',active:Boolean(window.qa.dashboardWatchdogActive)}:{}),
+          })));
+        }
+        const maintenance=window.qaInitial?.dashboardJobsGrid?[{league_id:'kleague',season:2026,kind:'history',state:'ERROR',reason_code:'PROVIDER_SEASON_ERROR',source:'data_integrity',affected_count:1}]:[];
+        return read('syncHealth',{checked_at:date,jobs,states:[],maintenance,live:{last_attempted_at:null,last_succeeded_at:null,has_error:false,running:false,leagues:[]}});
       }
       if(window.qaInitial?.providerStats){
         const metrics={...liveJob,job_id:2,job_name:'kickon-team-metrics-sync'};

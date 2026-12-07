@@ -40,7 +40,8 @@ export function DashboardScheduledJobs(){
  },[data,error]);
 
  const counts={error:0,attention:0,healthy:0,disabled:0};
- const jobs=automaticSyncJobs(data?.jobs??[]).map(job=>{
+ const overviewJobs=(data?.jobs??[]).filter(job=>job.active||job.job_name!=='kickon-native-watchdog-v1');
+ const jobs=automaticSyncJobs(overviewJobs).map(job=>{
   const status=automaticSyncLight(job,data,error,observation);
   const group=!job.active?'disabled':status.tone==='red'?'error':status.tone==='green'?'healthy':'attention';
   counts[group]++;
@@ -58,7 +59,7 @@ export function DashboardScheduledJobs(){
    })}
   </ul>:null}
   {error?<Empty error={error} retry={health.reload}/>:!data?<WorkspaceSkeleton rowHeight={48}/>:jobs.length===0?<Empty message="등록된 예약 작업이 없어요"/>:null}
-  {jobs.length>0?<ul className="dashboard-cron-jobs" role="list" aria-label="예약 작업 목록">
+  {jobs.length>0?<ul className="dashboard-cron-jobs" role="list" aria-label="예약 작업 목록" style={{gridTemplateColumns:`repeat(${Math.ceil(jobs.length/2)}, minmax(7rem, 1fr))`}}>
    {jobs.map(({job,status})=>{
     const name=syncTask(job.job_name).name,schedule=syncScheduleLabel(job.schedule);
     const id=`dashboard-cron-${job.job_id}`;

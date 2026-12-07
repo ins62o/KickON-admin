@@ -271,11 +271,8 @@ async function auditDropdowns(page,scope){
    await page.setViewportSize({width,height:1000});
    const summaryRows=await totals.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().top));
    assert.equal(new Set(summaryRows).size,width===1440?1:2);
-   const jobColumns=await rows.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().left));
-   assert.equal(new Set(jobColumns).size,width===1440?2:1);
    assert.equal(await delayed.getByText('매분',{exact:true}).isVisible(),true);
    assert.equal(await recentRun.isVisible(),true);
-   assert.equal(await list.evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
    assert.equal(await summary.evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   }
@@ -287,6 +284,59 @@ async function auditDropdowns(page,scope){
   await ready(page);
   assert.equal(await page.locator('.metric-value .visually-hidden').allTextContents().then(v=>v.join(',')),'20,123,42,2');
  },{initial:{dashboardJobs:true,monitoring:'dashboard-jobs'}});
+ await run(browser,'Dashboard scheduled jobs keep two lines and hide only the inactive push watchdog',async page=>{
+  const sync=page.locator('.sync-panel');
+  const list=sync.getByRole('list',{name:'예약 작업 목록',exact:true});
+  const rows=list.getByRole('listitem');
+  const summary=sync.getByRole('list',{name:'예약 작업 요약',exact:true});
+  const watchdog=sync.getByRole('button',{name:'푸시 발송 감시 예약 작업 정보',exact:true});
+  await sync.getByText('수집 오류',{exact:true}).waitFor();
+  assert.equal(await rows.count(),16);
+  assert.equal(await watchdog.count(),0);
+  await sync.getByRole('button',{name:'선수단 재시도 예약 작업 정보',exact:true}).waitFor();
+  await summary.getByText('중단 1개',{exact:true}).waitFor();
+  const statuses=(await rows.locator('.dashboard-cron-status').allTextContents()).map(value=>value.replace('현재 상태','').trim());
+  assert.deepEqual(new Set(statuses.slice(0,3)),new Set(['실행 지연','수집 오류','데이터 정합성 오류']));
+  assert.equal(statuses.at(-1),'중단됨');
+  for(const width of [1440,1140,390,320]){
+   await page.setViewportSize({width,height:1000});
+   const tops=await rows.evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().top)));
+   assert.equal(new Set(tops).size,2,`two rows at ${width}px`);
+   assert.ok(tops.slice(0,8).every(top=>top===tops[0])&&tops.slice(8).every(top=>top===tops[8])&&tops[0]<tops[8],`eight cards per line in visual order at ${width}px`);
+   const layout=await list.evaluate(el=>{
+    let viewport=el;
+    while(viewport.parentElement&&!['auto','scroll'].includes(getComputedStyle(viewport).overflowX)&&!viewport.parentElement.matches('.sync-panel'))viewport=viewport.parentElement;
+    const last=el.lastElementChild;
+    const scrolls=viewport.scrollWidth>viewport.clientWidth+1;
+    if(scrolls)viewport.scrollTo({left:viewport.scrollWidth,behavior:'instant'});
+    return {scrolls,scrollLeft:viewport.scrollLeft,lastFits:last.getBoundingClientRect().right<=viewport.getBoundingClientRect().right+1};
+   });
+   assert.equal(layout.scrolls,width<=390,`only narrow screens scroll at ${width}px`);
+   assert.equal(layout.scrollLeft>0,width<=390,`scroll reaches later cards at ${width}px`);
+   assert.equal(layout.lastFits,true,`last card is reachable at ${width}px`);
+   const clipped=await rows.evaluateAll(cards=>cards.flatMap(card=>{
+    const box=card.getBoundingClientRect();
+    const time=card.querySelector('.dashboard-cron-time').getBoundingClientRect();
+    const badge=card.querySelector('.seed-badge__root');
+    const bounds=badge.getBoundingClientRect();
+    const label=badge.querySelector('.seed-badge__label');
+    return bounds.left<box.left-1||bounds.right>box.right+1||bounds.top<time.bottom-1||bounds.bottom>box.bottom+1||label.scrollWidth>label.clientWidth+1
+     ?[{status:label.textContent,cardWidth:box.width,badgeWidth:bounds.width,labelWidth:label.clientWidth}]:[];
+   }));
+   assert.deepEqual(clipped,[],`badges fit without overlapping the latest run at ${width}px`);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  }
+  await page.setViewportSize({width:1140,height:1000});
+  await menu(page,'데이터 관리').click();
+  await dataTab(page,'동기화 관리');
+  await page.getByRole('button',{name:'푸시 발송 감시 자동 동기화 정보',exact:true}).waitFor();
+  await page.evaluate(()=>{window.qa.dashboardWatchdogActive=true;});
+  await menu(page,'대시보드').click();
+  await watchdog.waitFor();
+  assert.equal(await rows.count(),17);
+  await summary.getByText('중단 1개',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
+ },{initial:{dashboardJobs:true,dashboardJobsGrid:true,monitoring:'dashboard-jobs'}});
  await run(browser,'Dashboard scheduled jobs distinguish failed reads, empty results and recovered rows',async page=>{
   const sync=page.locator('.sync-panel');
   const error=sync.getByText('동기화 상태를 확인할 수 없어요',{exact:true});
