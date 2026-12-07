@@ -3,9 +3,13 @@ import type {SystemHistoryStore} from './system-history.ts';
 
 export function resourceEvents(history:SystemSample[]):SystemEvent[]{
  const events:SystemEvent[]=[];
+ let lastKnownBootAt:string|null=null;
  for(let i=0;i<history.length;i++){
   const sample=history[i],last=history[i-1];
-  if(last?.bootAt&&sample.bootAt&&last.bootAt!==sample.bootAt)events.push({at:sample.observedAt,kind:'restart',status:sample.status});
+  if(sample.bootAt){
+   if(lastKnownBootAt&&lastKnownBootAt!==sample.bootAt)events.push({at:sample.observedAt,kind:'restart',status:sample.status});
+   lastKnownBootAt=sample.bootAt;
+  }
   if(sample.status!==last?.status){
    const kind=sample.status==='unreachable'?'unreachable':last?.status==='unreachable'?'recovered':sample.status==='critical'?'critical':sample.status==='warning'?'warning':sample.status==='healthy'&&(last?.status==='critical'||last?.status==='warning')?'normalized':null;
    if(kind)events.push({at:sample.observedAt,kind,status:sample.status});

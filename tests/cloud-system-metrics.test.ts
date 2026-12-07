@@ -89,6 +89,29 @@ test('cloud reads never scrape resources and retain local history with cloud pre
  await monitor.read('https://other.supabase.co','private-secret');assert.equal(calls,5);
  clock+=31000;await monitor.read(config.url,'private-secret');assert.equal(calls,6);assert.ok(!JSON.stringify(result).includes('private-secret'));
 });
+
+test('cloud restart events compare measured boot times across unreachable and partial samples',async()=>{
+ const priorBoot=new Date(at-60000).toISOString();
+ const newBoot=new Date(at+240000).toISOString();
+ const restarted={...sample(360000),bootAt:newBoot};
+ const history=[
+  sample(0),
+  {...sample(60000),bootAt:priorBoot},
+  {...sample(120000,null),status:'unreachable',memory:null},
+  {...sample(180000),bootAt:priorBoot},
+  {...sample(240000,null),status:'unreachable',memory:null},
+  {...sample(300000,null),status:'unknown'},
+  restarted,
+  {...sample(420000),bootAt:newBoot},
+ ];
+ const monitor=createCloudSystemMetricsMonitor(async()=>Response.json({history,collectedSince:history[0].observedAt,lastSuccessAt:history.at(-1)?.observedAt}),()=>at+420000);
+ const result=await monitor.read(config.url,'private-secret');
+ assert.deepEqual(result.events.filter(event=>event.kind==='restart'),[
+  {at:restarted.observedAt,kind:'restart',status:'healthy'},
+ ]);
+ assert.ok(result.events.some(event=>event.kind==='recovered'&&event.at===history[3].observedAt));
+});
+
 test('missing, malformed or failed cloud history cannot silently fall back to local collection or invented zeros',async()=>{
  for(const response of [new Response('private-secret',{status:503}),Response.json({history:[]}),Response.json({history:[{observedAt:'invalid',status:'healthy'}]})]){
   const monitor=createCloudSystemMetricsMonitor(async()=>response);

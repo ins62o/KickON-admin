@@ -1,5 +1,6 @@
 import type {SyncJob} from './data.ts';
 import {cronIntervalSeconds,syncTask,type CronJob} from './sync-model.ts';
+import {resourceSampleStaleMs,type ResourceCollectionObservation} from './system-health.ts';
 
 export type LiveLeagueHealth={league_id:string;paused:boolean|null;lineup_targets:number;live_targets:number;postponed_targets:number;due_since:string|null;lineup_poll_at:string|null;lineup_http_status:number|null;live_poll_at:string|null;live_http_status:number|null};
 export type MaintenanceIssue={league_id:string;season:number;kind:'history'|'post_match';state:'BLOCKED'|'ERROR';reason_code:string|null};
@@ -51,11 +52,24 @@ export function liveLeagueLight(league:LiveLeagueHealth,live:SyncHealth['live'],
  if(recent(league.due_since,now))return light('gray','조회 확인 중','조회 대상이 되어 첫 API 응답을 기다리고 있어요');
  return light('red','조회 확인 지연','조회할 경기가 있지만 최근 3분 이내 정상 API 응답을 확인하지 못했어요');
 }
-export function automaticSyncLight(job:CronJob,health:SyncHealth|null,error=''):SyncLight{
+function resourceCollectionLight(job:CronJob,now:number,observation:ResourceCollectionObservation|null):SyncLight{
+ const observedAt=Date.parse(observation?.observedAt??'');
+ // Sync health and the resource history refresh independently.
+ if(!observation||!Number.isFinite(observedAt)||observedAt>now+60000)return light('gray','수집 확인 불가','최근 클라우드 수집 기록을 확인할 수 없어요');
+ if(now-observedAt>resourceSampleStaleMs)return light('red','수집 지연','최근 서버 자원 수집 기록이 시간 내에 확인되지 않았어요');
+ if(observation.status==='unreachable')return light('red','수집 오류','최근 서버 자원 수집에서 연결 실패를 기록했어요');
+ if(!['healthy','warning','critical'].includes(observation.status))return light('gray','수집 확인 불가','최근 기록에서 서버 자원 수집 상태를 확인할 수 없어요');
+ const scheduledMinute=Math.floor(Date.parse(job.last_started_at??'')/60000);
+ if(Math.floor(observedAt/60000)<scheduledMinute)return light('gray','수집 확인 중','최근 예약 실행에 해당하는 수집 기록을 기다리고 있어요');
+ return light('green','수집 정상','최근 서버 자원 수집 기록을 확인했어요');
+}
+
+export function automaticSyncLight(job:CronJob,health:SyncHealth|null,error='',observation:ResourceCollectionObservation|null=null):SyncLight{
  if(!job.active)return light('gray','중단됨','자동 실행이 꺼져 있어요');
  if(error||!health)return light('gray',error?'상태 확인 불가':'상태 확인 중',error||'서버 실행 기록을 확인하고 있어요');
  const now=Date.parse(health.checked_at),scheduler=schedulerLight(job,now);
  if(!Number.isFinite(now))return light('gray','확인 불가','서버 기준 시각을 확인할 수 없어요');
+ if(job.job_name==='kickon-admin-resource-monitoring')return scheduler.tone==='green'?resourceCollectionLight(job,now,observation):scheduler;
  if(job.job_name==='kickon-live-football-sync'){
   if(scheduler.tone!=='green')return scheduler;
   const states=health.live.leagues.map(league=>liveLeagueLight(league,health.live,now));
@@ -77,8 +91,9 @@ export function automaticSyncLight(job:CronJob,health:SyncHealth|null,error=''):
  return states.length?light('green','갱신 성공','최근 데이터 처리 작업이 정상 종료됐어요'):scheduler;
 }
 
-export function automaticSyncErrors(jobs:CronJob[],health:SyncHealth|null,error=''){
- const rows=jobs.filter(job=>automaticSyncLight(job,health,error).tone==='red');
- const unknown=!health||Boolean(error)||jobs.some(job=>job.active&&automaticSyncLight(job,health,error).tone==='gray');
+export function automaticSyncErrors(jobs:CronJob[],health:SyncHealth|null,error='',observation:ResourceCollectionObservation|null=null){
+ const statuses=jobs.map(job=>({job,status:automaticSyncLight(job,health,error,observation)}));
+ const rows=statuses.filter(({status})=>status.tone==='red').map(({job})=>job);
+ const unknown=!health||Boolean(error)||statuses.some(({job,status})=>job.active&&status.tone==='gray');
  return {rows,count:rows.length||!unknown?rows.length:null};
 }

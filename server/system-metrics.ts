@@ -3,8 +3,9 @@ import {resourceRanges,type ResourceRange} from '../src/management/system-health
 import type {SystemHistoryStore} from './system-history.ts';
 import {advanceMetricsWindow,type Reading} from '../supabase/functions/_shared/system-metrics.ts';
 export {parseSystemMetrics} from '../supabase/functions/_shared/system-metrics.ts';
-export function createSystemMetricsMonitor(fetcher:typeof fetch=fetch,now:()=>number=Date.now,store?:SystemHistoryStore){
- type State={readings:Reading[];lastAttempt:number;history:SystemSample[];events:SystemEvent[];lastSuccessAt:string|null;collectedSince:string;historyError:string|null;pending?:Promise<void>};
+const historyRetentionMs=8*86400000;
+export function createSystemMetricsMonitor(fetcher:typeof fetch=fetch,now:()=>number=Date.now,store?:Pick<SystemHistoryStore,'read'|'append'>){
+ type State={readings:Reading[];lastAttempt:number;history:SystemSample[];events:SystemEvent[];lastKnownBootAt:string|null;lastSuccessAt:string|null;collectedSince:string;historyError:string|null;pending?:Promise<void>};
  const states=new Map<string,State>();
  const result=(url:string,state:State,range:ResourceRange):SystemHealth=>{
   const current=state.history.at(-1)!,end=Date.parse(current.observedAt),from=end-resourceRanges[range].duration-3600000;
@@ -18,7 +19,7 @@ export function createSystemMetricsMonitor(fetcher:typeof fetch=fetch,now:()=>nu
   return {current,history,range,historyError:state.historyError,events:state.events.slice(-30).reverse(),collectedSince:store?history[0]?.observedAt??state.collectedSince:state.collectedSince,lastSuccessAt:history.filter(sample=>sample.status!=='unreachable').at(-1)?.observedAt??state.lastSuccessAt};
  };
  async function read(url:string,secret:string,range:ResourceRange='1h'):Promise<SystemHealth>{
-  let state=states.get(url);if(!state){state={readings:[],lastAttempt:-Infinity,history:[],events:[],lastSuccessAt:null,collectedSince:new Date(now()).toISOString(),historyError:null};states.set(url,state);}
+  let state=states.get(url);if(!state){state={readings:[],lastAttempt:-Infinity,history:[],events:[],lastKnownBootAt:null,lastSuccessAt:null,collectedSince:new Date(now()).toISOString(),historyError:null};states.set(url,state);}
   if(state.pending){await state.pending;return result(url,state,range);}
   if(state.history.length&&now()-state.lastAttempt<60000)return result(url,state,range);
   const currentState=state;
@@ -30,15 +31,22 @@ export function createSystemMetricsMonitor(fetcher:typeof fetch=fetch,now:()=>nu
     const response=await fetcher(new URL('/customer/v1/privileged/metrics',url),{headers:{Authorization:'Basic '+Buffer.from(`service_role:${secret}`).toString('base64')},signal:AbortSignal.timeout(10000),redirect:'error'});
     if(!response.ok)throw Error('Metrics unavailable');
     const text=await response.text();if(text.length>2000000)throw Error('Metrics too large');
-    const previous=currentState.readings.at(-1);
     currentState.readings=advanceMetricsWindow(text,observedAt,currentState.readings);
     const reading=currentState.readings.at(-1)!;
     sample=reading.sample;
-    if(previous?.sample.bootAt&&sample.bootAt&&previous.sample.bootAt!==sample.bootAt)currentState.events.push({at:sample.observedAt,kind:'restart',status:sample.status});
     currentState.lastSuccessAt=sample.observedAt;
    }catch{
     currentState.readings=[];
     sample={observedAt:new Date(observedAt).toISOString(),status:'unreachable',cpu:null,memory:null,disk:null,connections:null,databaseBytes:null,bootAt:null};
+   }
+   if(sample.bootAt){
+    let previousBootAt=currentState.lastKnownBootAt;
+    if(!previousBootAt&&store)try{
+     const storedHistory=store.read(url,observedAt-historyRetentionMs,observedAt);
+     previousBootAt=storedHistory.reduce<string|null>((lastBootAt,item)=>item.bootAt||lastBootAt,null);
+    }catch{ /* A missing stored baseline cannot establish a restart. */ }
+    if(previousBootAt&&previousBootAt!==sample.bootAt)currentState.events.push({at:sample.observedAt,kind:'restart',status:sample.status});
+    currentState.lastKnownBootAt=sample.bootAt;
    }
    if(!last)currentState.events.push({at:sample.observedAt,kind:'started',status:sample.status});
    if(sample.status!==last?.status){
@@ -46,7 +54,7 @@ export function createSystemMetricsMonitor(fetcher:typeof fetch=fetch,now:()=>nu
     if(kind)currentState.events.push({at:sample.observedAt,kind,status:sample.status});
    }
    currentState.history.push(sample);
-   currentState.history=currentState.history.filter(item=>Date.parse(item.observedAt)>=observedAt-8*86400000);
+   currentState.history=currentState.history.filter(item=>Date.parse(item.observedAt)>=observedAt-historyRetentionMs);
    if(store)try{store.append(url,sample);currentState.historyError=null;}catch{currentState.historyError='이력을 저장하지 못했어요 서버 재시작 시 현재 기록이 유지되지 않을 수 있어요';}
    if(currentState.events.length>100)currentState.events.splice(0,currentState.events.length-100);
   })();

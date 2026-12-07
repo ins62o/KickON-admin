@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseSystemMetrics,createSystemMetricsMonitor} from '../server/system-metrics.ts';
+import type {SystemHistoryStore} from '../server/system-history.ts';
 import {buildResourceChart} from '../src/management/resource-chart.ts';
 const scrape=(idle=80,user=20,boot=1000)=>[
  `node_cpu_seconds_total{cpu="0",mode="idle"} ${idle}`,
@@ -66,6 +67,49 @@ test('collector caches for one minute, isolates projects, detects restart and re
  const recovered=await monitor.read('https://one.supabase.co','private-token');
  assert.ok(recovered.events.some(event=>event.kind==='recovered'));
  assert.equal(first.history.length,1);assert.equal(recovered.history.length,4);
+});
+
+test('local restart detection keeps the last measured boot time across unavailable samples',async()=>{
+ let now=940000;
+ const missingBoot=scrape().replace(/\nnode_boot_time_seconds .+$/,'');
+ const snapshots=[missingBoot,scrape(),null,scrape(125,35),null,missingBoot,scrape(170,50,1300),scrape(215,65,1300)];
+ const monitor=createSystemMetricsMonitor(async()=>{
+  const text=snapshots.shift();
+  return text===null?new Response(null,{status:503}):new Response(text);
+ },()=>now);
+ const next=async()=>{now+=60000;return monitor.read('https://restart.supabase.co','secret');};
+ assert.equal((await next()).current.bootAt,null);
+ assert.equal((await next()).events.some(event=>event.kind==='restart'),false);
+ assert.equal((await next()).current.status,'unreachable');
+ const recovered=await next();
+ assert.equal(recovered.current.cpu,null);
+ assert.ok(recovered.events.some(event=>event.kind==='recovered'));
+ assert.equal(recovered.events.some(event=>event.kind==='restart'),false);
+ assert.equal((await next()).current.status,'unreachable');
+ assert.equal((await next()).current.bootAt,null);
+ const restarted=await next();
+ assert.deepEqual(restarted.events.filter(event=>event.kind==='restart'),[
+  {at:restarted.current.observedAt,kind:'restart',status:'healthy'},
+ ]);
+ assert.equal((await next()).events.filter(event=>event.kind==='restart').length,1);
+});
+
+test('local restart detection uses the last stored boot time after the monitor process reopens',async()=>{
+ const known=parseSystemMetrics(scrape(),1000000).sample;
+ const outage={...known,observedAt:new Date(1060000).toISOString(),status:'unreachable' as const,cpu:null,memory:null,disk:null,connections:null,databaseBytes:null,bootAt:null};
+ const records=[known,outage];
+ const store={
+  read:(_project,from,to)=>records.filter(sample=>Date.parse(sample.observedAt)>=from&&Date.parse(sample.observedAt)<=to),
+  append:(_project,sample)=>{records.push(sample);},
+ } satisfies Pick<SystemHistoryStore,'read'|'append'>;
+ const reopen=()=>createSystemMetricsMonitor(async()=>new Response(scrape(180,40,1120)),()=>1120000,store)
+  .read('https://restart.supabase.co','secret');
+ const restarted=await reopen();
+ assert.equal(restarted.current.cpu,null);
+ assert.deepEqual(restarted.events.filter(event=>event.kind==='restart'),[
+  {at:restarted.current.observedAt,kind:'restart',status:'healthy'},
+ ]);
+ assert.equal((await reopen()).events.some(event=>event.kind==='restart'),false);
 });
 
 test('connection saturation can exceed the configured limit without disappearing as unknown',()=>{

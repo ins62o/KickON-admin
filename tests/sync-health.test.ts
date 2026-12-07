@@ -8,6 +8,34 @@ const at='2026-10-20T05:30:00Z',now=Date.parse(at),old='2026-10-19T00:00:00Z';
 const job:CronJob={job_id:1,job_name:'kickon-live-football-sync',schedule:'* * * * *',active:true,last_status:'succeeded',last_started_at:at,last_finished_at:at,last_message:null,failure_count_24h:0};
 const league:LiveLeagueHealth={league_id:'kleague',paused:false,lineup_targets:0,live_targets:0,postponed_targets:0,due_since:null,lineup_poll_at:null,lineup_http_status:null,live_poll_at:null,live_http_status:null};
 const snapshot=():SyncHealth=>({checked_at:at,jobs:[job],states:[],maintenance:[],live:{last_attempted_at:at,last_succeeded_at:at,has_error:false,running:false,leagues:[{...league},{...league,league_id:'kleague2'}]}});
+const collectorJob={...job,job_name:'kickon-admin-resource-monitoring'};
+const collectionSample={observedAt:at,status:'healthy'} as const;
+
+test('a successful resource collection schedule never masks an unreachable observation',()=>{
+ const health=snapshot(),failed={...collectionSample,status:'unreachable'} as const;
+ assert.equal(automaticSyncLight(collectorJob,health,'',failed).label,'수집 오류');
+ assert.deepEqual(automaticSyncErrors([job,collectorJob],health,'',failed),{rows:[collectorJob],count:1});
+});
+
+test('resource collection stays unconfirmed without a valid observation for the latest scheduled minute',()=>{
+ const health=snapshot(),previousMinute=new Date(now-60000).toISOString();
+ for(const sample of [null,{...collectionSample,observedAt:previousMinute},{...collectionSample,observedAt:'invalid'},{...collectionSample,observedAt:new Date(now+61000).toISOString()},{...collectionSample,status:'unknown'} as const]){
+  assert.equal(automaticSyncLight(collectorJob,health,'',sample).tone,'gray');
+  assert.equal(automaticSyncErrors([job,collectorJob],health,'',sample).count,null);
+ }
+});
+
+test('an old collection observation reports a delay and measured current observations allow recovery',()=>{
+ const health=snapshot();
+ assert.equal(automaticSyncLight(collectorJob,health,'',{...collectionSample,observedAt:new Date(now-150001).toISOString()}).label,'수집 지연');
+ for(const status of ['healthy','warning','critical'] as const){
+  const sample={...collectionSample,status};
+  assert.equal(automaticSyncLight(collectorJob,health,'',sample).label,'수집 정상');
+  assert.equal(automaticSyncErrors([job,collectorJob],health,'',sample).count,0);
+ }
+ assert.equal(automaticSyncLight({...collectorJob,last_status:'failed'},health,'',collectionSample).label,'예약 오류');
+ assert.equal(automaticSyncLight({...collectorJob,active:false},health,'',collectionSample).label,'중단됨');
+});
 test('scheduler lights distinguish disabled, failed, delayed and unsupported records with daily/range grace',()=>{
  assert.equal(schedulerLight({...job,active:false,last_status:'failed'},now).tone,'gray');
  assert.equal(schedulerLight({...job,last_status:'failed'},now).tone,'red');

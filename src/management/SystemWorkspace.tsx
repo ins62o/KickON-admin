@@ -5,7 +5,7 @@ import {dateLabel} from './model';
 import type {MonitoringResponse,ResourceUsage,SystemSample,HealthStatus} from './system-health';
 import {Badge,Empty,Refresh,WorkspaceSkeleton} from './WorkspaceUI';
 import {buildResourceChart,resourceChartPoint,resourceChartSize,resourceChartY} from './resource-chart';
-import {resourceRanges,isResourceRange,type ResourceRange} from './system-health';
+import {resourceRanges,isResourceRange,resourceSampleStaleMs,type ResourceCollectionObservation,type ResourceRange} from './system-health';
 import {CustomSelect} from '../components/CustomSelect';
 import {Toast} from '../components/Toast';
 import {DatabaseRestartControl} from './DatabaseRestartControl';
@@ -55,8 +55,8 @@ function ResourceChart({history,range,onRangeChange,loading,error,retry}:{histor
   </div>}
  </section>;
 }
-export function SystemWorkspace({active=true}:{active?:boolean}={}){
- const [data,setData]=useState<MonitoringResponse|null>(null),[error,setError]=useState(''),[refreshing,setRefreshing]=useState(false),[revision,setRevision]=useState(0);
+export function SystemWorkspace({active,revision,refresh,onCollectionObservation}:{active:boolean;revision:number;refresh:()=>void;onCollectionObservation:(observation:ResourceCollectionObservation|null)=>void}){
+ const [data,setData]=useState<MonitoringResponse|null>(null),[error,setError]=useState(''),[refreshing,setRefreshing]=useState(false);
  const [now,setNow]=useState(()=>Date.now());
  const [range,setRange]=useState<ResourceRange>('1h');
  const [actionMessage,setActionMessage]=useState('');
@@ -72,17 +72,21 @@ export function SystemWorkspace({active=true}:{active?:boolean}={}){
     const body=await response.json();
     if(!response.ok)throw Error(body.error||'서버 모니터링 정보를 불러오지 못했어요');
     if(!body.current||body.range!==range||!Array.isArray(body.history)||!Array.isArray(body.events))throw Error('서버 모니터링 응답을 확인할 수 없어요');
-    if(!disposed){setData({...body,range} as MonitoringResponse);setError('');}
-   }catch{if(!disposed)setError('모니터링 연결을 확인할 수 없어요 마지막 수집 시각을 확인해 주세요');}
+    if(!disposed){
+     const result:MonitoringResponse={...body,range};
+     setData(result);setError('');
+     const {observedAt,status}=result.current;
+     onCollectionObservation(result.collectionSource==='cloud'?{observedAt,status}:null);
+    }
+   }catch{if(!disposed){setError('모니터링 연결을 확인할 수 없어요 마지막 수집 시각을 확인해 주세요');onCollectionObservation(null);}}
    finally{pending=false;if(!disposed){setRefreshing(false);setNow(Date.now());}}
   };
   void load();const timer=setInterval(()=>{if(!document.hidden)void load();},60000);
   const visible=()=>{if(!document.hidden)void load();};document.addEventListener('visibilitychange',visible);
   return()=>{disposed=true;clearInterval(timer);document.removeEventListener('visibilitychange',visible);};
- },[revision,range]);
- const refresh=()=>setRevision(value=>value+1);
+ },[revision,range,onCollectionObservation]);
  const current=data?.current;
- const stale=Boolean(error)||(current?now-Date.parse(current.observedAt)>150000:false);
+ const stale=Boolean(error)||(current?now-Date.parse(current.observedAt)>resourceSampleStaleMs:false);
  const status=stale?'unreachable':current?.status??'unknown';
  const storagePlan=data?.storagePlan;
  return <div className="system-workspace"><div className="workspace-toolbar standalone system-heading"><div className="system-heading-title"><h2>서버 모니터링</h2><Badge tone={tone(status)}>{refreshing&&!data?'연결 확인 중':statuses[status]}</Badge></div><div className="workspace-actions"><DatabaseRestartControl capability={data?.restart} now={now} onRequested={refresh} onMessage={setActionMessage}/><Refresh disabled={refreshing} onClick={refresh}/></div></div>

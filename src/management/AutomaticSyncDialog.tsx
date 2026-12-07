@@ -2,15 +2,16 @@ import type {SyncHealth,SyncLight} from './sync-health';
 import {automaticSyncLight,liveLeagueLight} from './sync-health';
 import {leagueLabel} from './model';
 import {syncTask,syncScheduleLabel,type CronJob} from './sync-model';
+import type {ResourceCollectionObservation} from './system-health';
 import {StatusBadge} from './SyncOverview';
 import {Info} from './TeamDetailUI';
 import {Dialog,Empty,Feedback,WorkspaceSkeleton} from './WorkspaceUI';
 
-export function AutomaticSyncDialog({jobName,job,loading,error,health,healthError,onClose,onRetry,canRetry=false}:{jobName:string;job:CronJob|null;loading:boolean;error:string;health:SyncHealth|null;healthError:string;onClose:()=>void;onRetry:()=>void;canRetry?:boolean}){
+export function AutomaticSyncDialog({jobName,job,loading,error,health,healthError,resourceObservation,onClose,onRetry,canRetry=false}:{jobName:string;job:CronJob|null;loading:boolean;error:string;health:SyncHealth|null;healthError:string;resourceObservation:ResourceCollectionObservation|null;onClose:()=>void;onRetry:()=>void;canRetry?:boolean}){
  const [pending,setPending]=useState(false),[message,setMessage]=useState('');
  const requestId=useRef<string|null>(null);
  const row=health?.jobs.find(item=>item.job_name===jobName)??job;
- const current=row?automaticSyncLight(row,health,healthError):null,isLive=jobName==='kickon-live-football-sync';
+ const current=row?automaticSyncLight(row,health,healthError,resourceObservation):null,isLive=jobName==='kickon-live-football-sync';
  const retry=async()=>{
   if(pending)return;setPending(true);setMessage('');requestId.current??=crypto.randomUUID();
   try{
