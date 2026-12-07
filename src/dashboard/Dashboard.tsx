@@ -1,5 +1,5 @@
 import { Component, Suspense, lazy, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { Image, Headset, MessageSquareText, UsersRound, type LucideIcon } from "lucide-react";
+import { Image, Headset, MessageSquareText, RefreshCw, UsersRound, type LucideIcon } from "lucide-react";
 import type { AdminIdentity } from "../auth/policy";
 import { authClient, authConfig } from "../auth/client";
 import { AnimatedNumber } from "../components/AnimatedNumber";
@@ -11,7 +11,6 @@ import { Toast } from "../components/Toast";
 import { parseProviderUsage, readDashboard, readProviderUsage, readRecordedProviderUsage, recordedUsageIsFresh, groupSyncRows, type DashboardData, type ProviderUsage } from "./data";
 import "./dashboard.css";
 import {WorkspacePageSkeleton} from "../management/WorkspaceSkeleton";
-import {Refresh} from "../management/WorkspaceUI";
 import type {SyncJob} from "../management/data";
 import "../management/workspace.css";
 
@@ -121,7 +120,11 @@ export function Dashboard({ admin, pending, error, signOut }: { admin: AdminIden
     <div className="dashboard-shell">
       <AdminHeader admin={admin} page={page} onNavigate={navigate} pending={pending} signOut={signOut}/>
       <main ref={content} id="dashboard-main" tabIndex={-1} className="dashboard-main">
-        <div className="dashboard-title-row"><h1>{pages[page]}</h1>{page==="dashboard"?<Refresh onClick={refresh} disabled={loading}/>:null}</div>
+        <div className="dashboard-title-row"><h1>{pages[page]}</h1>{page==="dashboard"?(
+          <button className="admin-icon-button" type="button" aria-label="새로고침" title="새로고침" aria-busy={loading} disabled={loading} onClick={refresh}>
+            <RefreshCw size={20} aria-hidden="true"/>
+          </button>
+        ):null}</div>
         {warning ? <Toast key={`${revision}:${warning}`} message={warning} /> : null}
         <div className="console-content">
         <div hidden={page !== "dashboard"}>
