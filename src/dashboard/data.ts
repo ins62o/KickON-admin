@@ -1,14 +1,12 @@
 import {adminApiUrl} from '../auth/api.ts';
 import type { SupabaseClient } from "@supabase/supabase-js";
-import {syncStateResult,syncTask} from "../management/sync-model.ts";
 
 export type Summary = { totalProfiles: number | null; failedSyncCount: number | null };
 export type Metrics = { posts: number | null; attendances: number | null; openInquiries: number | null };
 export type ProviderUsage = { unavailableReason?: "not_configured"; entity: string; allowance: number | null; remaining: number | null; used: number | null; rate: number | null; resetAt: string | null };
 export type Day = { date: string; dau: number; mau: number };
 export type Trend = { today: string | null; trackingStartedOn: string | null; daily: Day[] };
-export type SyncRow = { sync_key: string; last_attempted_at: string | null; last_succeeded_at: string | null; last_error: string | null };
-export type DashboardData = { summary: Summary; metrics: Metrics; trend: Trend; sync: SyncRow[]; syncComplete: boolean; provider: ProviderUsage; errors: { summary: boolean; metrics: boolean; trend: boolean; sync: boolean; provider: boolean } };
+export type DashboardData = { summary: Summary; metrics: Metrics; trend: Trend; provider: ProviderUsage; errors: { summary: boolean; metrics: boolean; trend: boolean; provider: boolean } };
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
 const count = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 const date = (value: unknown) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value ? value : null;
@@ -59,27 +57,6 @@ export function activityRate(active: number | null, total: number | null): numbe
   return active === null || total === null || total <= 0 || active < 0 || active > total ? null : active / total * 100;
 }
 
-export function syncStatus(row: Pick<SyncRow, "last_succeeded_at" | "last_error"> & Partial<Pick<SyncRow,"last_attempted_at">>): "error" | "normal" | "unknown" {
-  const result=syncStateResult(row);
-  return result.tone==='orange'?'error':result.tone==='green'?'normal':'unknown';
-}
-
-// One row per task: scopes of the same task (each club's squad, say) share a name, so listing them apart repeats it.
-export type SyncGroup={task:string;row:SyncRow;count:number|null;status:ReturnType<typeof syncStatus>;lastSucceededAt:string|null};
-// Without every row a count would undercount, so it is left out rather than guessed.
-export const SYNC_STATE_READ_LIMIT=1000;
-export function groupSyncRows(rows:SyncRow[],complete:boolean,limit=6):SyncGroup[]{
-  const groups=new Map<string,SyncRow[]>();
-  for(const row of rows){const task=syncTask(row.sync_key).name;groups.set(task,[...(groups.get(task)??[]),row]);}
-  return [...groups].slice(0,limit).map(([task,list])=>{
-    const statuses=list.map(row=>syncStatus(row));
-    const status=statuses.includes("error")?"error":statuses.includes("unknown")?"unknown":"normal";
-    const row=list[Math.max(0,statuses.indexOf(status))];
-    const succeeded=list.map(item=>item.last_succeeded_at).filter((value):value is string=>Boolean(value)).sort((a,b)=>Date.parse(b)-Date.parse(a));
-    return {task,row,count:complete?list.length:null,status,lastSucceededAt:succeeded[0]??null};
-  });
-}
-
 // A recorded figure this recent is as current as a live check, so the Sportmonks call can be skipped.
 export const RECORDED_USAGE_FRESH_MS=60_000;
 export type RecordedProviderUsage={provider:ProviderUsage;failed:boolean;observedAt:string|null};
@@ -122,7 +99,7 @@ export async function readProviderUsage(client:SupabaseClient,allowance:number|n
 export async function readDashboard(client: SupabaseClient | null, allowance: number | null = null,environment?:"development"|"production",options:{provider?:boolean}={}): Promise<DashboardData> {
   // The live provider check can take seconds; callers that render it separately pass provider:false.
   const includeProvider=options.provider!==false;
-  const result: DashboardData = { summary: parseSummary(null), metrics: parseMetrics(null), trend: parseTrend(null), sync: [], syncComplete: false, provider: parseProviderUsage(null, allowance), errors: { provider: includeProvider, summary: true, metrics: true, trend: true, sync: true } };
+  const result: DashboardData = { summary: parseSummary(null), metrics: parseMetrics(null), trend: parseTrend(null), provider: parseProviderUsage(null, allowance), errors: { provider: includeProvider, summary: true, metrics: true, trend: true } };
   if (!client) return result;
   // Keep each read independent so one unavailable endpoint does not erase the rest.
   await Promise.allSettled([
@@ -149,14 +126,6 @@ export async function readDashboard(client: SupabaseClient | null, allowance: nu
       if (error) return;
       result.trend = parseTrend(data);
       result.errors.trend = !result.trend.today;
-    })(),
-    (async () => {
-      // Every scope is read so a task's scope count is the real total, not the slice that ran most recently.
-      const { data, error, count } = await client.from("football_sync_state").select("sync_key,last_attempted_at,last_succeeded_at,last_error", { count: "exact" }).order("last_attempted_at", { ascending: false, nullsFirst: false }).limit(SYNC_STATE_READ_LIMIT);
-      if (error || !Array.isArray(data)) return;
-      result.syncComplete = typeof count === "number" && count === data.length;
-      result.sync = data.filter(row => typeof row.sync_key === "string").map(row => ({ sync_key: row.sync_key, last_attempted_at: timestamp(row.last_attempted_at), last_succeeded_at: timestamp(row.last_succeeded_at), last_error: typeof row.last_error === "string" ? row.last_error : null }));
-      result.errors.sync = false;
     })(),
   ]);
   return result;

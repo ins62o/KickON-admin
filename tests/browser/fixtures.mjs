@@ -1,5 +1,6 @@
 /* global window, setTimeout, structuredClone */
 // Browser-only fixtures. Requests to production services are blocked by the runner.
+const fixtureDate='2026-10-19T00:00:00Z';
 function installAuth(){
   const today='2026-10-19';
   window.qa={reads:[],writes:[],fail:[],delay:0,...window.qaInitial};
@@ -7,8 +8,7 @@ function installAuth(){
   const query=(name,data)=>{const q={eq(){return q},order(){return q},limit(){return q},select(){return q},async then(resolve,reject){window.qa.reads.push({name});await new Promise(r=>setTimeout(r,window.qa.delay));const result=window.qa.fail.includes(name)?{data:null,error:{message:'QA unavailable'}}:{data:typeof data==='function'?data():data,error:null};return Promise.resolve(result).then(resolve,reject)}};return q};
   return {auth:{getSession:async()=>({data:{session:window.qa.monitoring?{access_token:'local-qa-token'}:null},error:null})},rpc(name){return query(name,name==='get_admin_provider_usage'?()=>[{requested_entity:'Fixture',observed_at:new Date().toISOString(),remaining:1200,resets_in_seconds:600}]:rpcData[name])},from(){return query('sync',[{sync_key:'live-fixtures',last_attempted_at:'2026-10-19T00:01:00Z',last_succeeded_at:'2026-10-19T00:01:00Z',last_error:null},{sync_key:'team-squad',last_attempted_at:'2026-10-19T00:02:00Z',last_succeeded_at:null,last_error:'QA sync error'}])}};
 }
-function installManagement(editors){
-  const date='2026-10-19T00:00:00Z';
+function installManagement(editors,date){
   const appReleases=[{platform:'android',version:'1.0.9',enabled:true,updated_at:date},...(window.qaInitial?.unregisteredRelease?[]:[{platform:'ios',version:'1.0.8',enabled:false,updated_at:date}])],releaseHistory=[];
   const teams=Array.from({length:10},(_,i)=>({id:`team-${i}`,name:i===0?'FC 서울':i===5?'수원 삼성':`테스트 구단 ${i}`,short_name:i===0?'서울':i===5?'수원':window.qaInitial?.fixtureAlignment&&i===1?'충북청주':window.qaInitial?.fixtureAlignment&&i===6?'수원삼성':`구단 ${i}`,code:`T${i}`,sportmonks_id:null}));
   const standings=teams.slice(0,window.qaInitial?.allTeamsClassified?10:9).map((t,i)=>({team_id:t.id,league_id:i<5?'kleague':'kleague2',season:2026,rank:(i<5?5:9)-i,points:20,played:10,won:6,drawn:2,lost:2,goals_for:18,goals_against:i===4?18:10,goal_difference:i===4?0:8,updated_at:date}));
@@ -54,6 +54,18 @@ function installManagement(editors){
     readSyncHealth:()=>{
       const mode=window.qa.syncHealthMode||'idle',before=new Date(Date.parse(date)-600000).toISOString();
       const liveJob={job_id:1,job_name:'kickon-live-football-sync',schedule:'* * * * *',active:mode!=='off',last_status:'succeeded',last_started_at:date,last_finished_at:date,last_message:'1 row',failure_count_24h:0};
+      if(window.qaInitial?.dashboardJobs){
+        const jobs=window.qa.dashboardJobsEmpty?[]:[
+          {...liveJob,job_id:2,job_name:'kickon-team-squad-retry',active:false,last_status:null,last_started_at:null,last_finished_at:null},
+          {...liveJob,job_id:3,job_name:'kickon-team-squad-refresh',schedule:'10 19 * * *'},
+          {...liveJob,job_id:4,job_name:'kickon-team-metrics-sync',last_started_at:'invalid-date',last_finished_at:null},
+          {...liveJob,job_id:5,job_name:'kickon-team-squad-reconcile'},
+          {...liveJob,job_id:6,job_name:'kickon-post-match-football-sync',last_started_at:before,last_finished_at:before},
+          {...liveJob,job_id:7,job_name:'kickon-admin-resource-monitoring'},
+          {...liveJob,job_id:8,job_name:'kickon-cron-history-retention',schedule:'0 0 * * *'},
+        ];
+        return read('syncHealth',{checked_at:date,jobs,states:[],maintenance:[],live:{last_attempted_at:null,last_succeeded_at:null,has_error:false,running:false,leagues:[]}});
+      }
       if(window.qaInitial?.providerStats){
         const metrics={...liveJob,job_id:2,job_name:'kickon-team-metrics-sync'};
         const postMatch={...liveJob,job_id:3,job_name:'kickon-post-match-football-sync'};
@@ -104,6 +116,10 @@ const exportNames=['readMarketingMatches','readAppReleases','readAppReleaseHisto
 const extra=['readSystemSnapshot'];
 export {authFixture};
 export function monitoringFixture(scenario,range='1h'){
+  if(scenario==='dashboard-jobs')return {
+    current:{observedAt:fixtureDate,status:'unreachable',cpu:null,memory:null,disk:null,connections:null,databaseBytes:null,storageBytes:null,bootAt:null},
+    history:[],events:[],range,collectionSource:'cloud',historyError:null,collectedSince:fixtureDate,lastSuccessAt:null,dashboardUrl:'https://example.test/qa-metrics',storagePlan:null,
+  };
   const observedAt=new Date().toISOString();
   const current={observedAt,status:'healthy',cpu:24,memory:{used:1073741824,total:2147483648,rate:50},disk:{used:2147483648,total:8589934592,rate:25},connections:{used:12,total:60,rate:20},databaseBytes:536870912,storageBytes:42939158,bootAt:'2026-10-18T00:00:00Z'};
   const history=scenario==='gaps'?[-120,-45,-44,-43,-20,0].map((minute,index)=>({...current,observedAt:new Date(Date.now()+minute*60000).toISOString(),cpu:index===1?0:index===2?null:18,memory:index===3?null:current.memory})):Array.from({length:scenario==='outage'?12:6},(_,index)=>({...current,observedAt:new Date(Date.now()-((scenario==='outage'?11:5)-index)*60000).toISOString(),cpu:scenario==='outage'&&index>=3&&index<=5?null:18+index*1.2,memory:scenario==='outage'&&index>=3&&index<=5?null:current.memory}));
@@ -122,4 +138,4 @@ export function monitoringFixture(scenario,range='1h'){
   const storagePlan=['billing','capacity-missing','capacity-zero','capacity-stale','capacity-over'].includes(scenario)?{plan:'Pro',source:'https://example.test/qa-billing',databaseIncludedBytes:8e9,storageIncludedBytes:100e9}:null;
   return {current,history,range,collectionSource:scenario==='storage-error'?'local':'cloud',historyError:scenario==='storage-error'?'이력을 저장하지 못했어요 서버 재시작 시 현재 기록이 유지되지 않을 수 있어요':null,events:scenario==='billing'?[]:[{at:observedAt,kind:'started',status:'healthy'}],collectedSince:observedAt,lastSuccessAt:observedAt,dashboardUrl:'https://example.test/qa-metrics',storagePlan};
 }
-export const managementFixture=`import {authClient} from '/src/auth/client.ts';import * as editors from '/src/management/team-detail.ts';void authClient;const api=(${installManagement.toString()})(editors);${exportNames.map(name=>`export const ${name}=api.${name};`).join('')}${extra.map(name=>`export async function ${name}(){return [];}`).join('')}`;
+export const managementFixture=`import {authClient} from '/src/auth/client.ts';import * as editors from '/src/management/team-detail.ts';void authClient;const api=(${installManagement.toString()})(editors,${JSON.stringify(fixtureDate)});${exportNames.map(name=>`export const ${name}=api.${name};`).join('')}${extra.map(name=>`export async function ${name}(){return [];}`).join('')}`;

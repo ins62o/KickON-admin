@@ -5,36 +5,27 @@ import { authClient, authConfig } from "../auth/client";
 import { AnimatedNumber } from "../components/AnimatedNumber";
 import { AdminHeader } from "./AdminHeader";
 import { pages, pageFromUrl, pageUrl, operationTabFromUrl, dataTabFromUrl, type OperationTab, type Page } from "./navigation";
-import { DashboardBodySkeleton, ProviderGaugeSkeleton } from "./DashboardSkeleton";
+import { DashboardBodySkeleton, DashboardJobsSkeleton, ProviderGaugeSkeleton } from "./DashboardSkeleton";
 import { ActivityChart, ProviderGauge } from "./DashboardCharts";
 import { Toast } from "../components/Toast";
-import { parseProviderUsage, readDashboard, readProviderUsage, readRecordedProviderUsage, recordedUsageIsFresh, groupSyncRows, type DashboardData, type ProviderUsage } from "./data";
+import { parseProviderUsage, readDashboard, readProviderUsage, readRecordedProviderUsage, recordedUsageIsFresh, type DashboardData, type ProviderUsage } from "./data";
 import "./dashboard.css";
 import {WorkspacePageSkeleton} from "../management/WorkspaceSkeleton";
-import type {SyncJob} from "../management/data";
 import "../management/workspace.css";
 
 // Each menu's code is fetched the first time it is opened, so signing in and the dashboard do not wait for every workspace.
 const UsersWorkspace=lazy(()=>import("../management/UsersWorkspace").then(module=>({default:module.UsersWorkspace})));
 const OperationsWorkspace=lazy(()=>import("../management/OperationsWorkspace").then(module=>({default:module.OperationsWorkspace})));
 const DataWorkspace=lazy(()=>import("../management/DataWorkspace").then(module=>({default:module.DataWorkspace})));
-const SyncDetailDialog=lazy(()=>import("../management/SyncOverview").then(module=>({default:module.SyncDetailDialog})));
+const DashboardScheduledJobs=lazy(()=>import("./DashboardScheduledJobs").then(module=>({default:module.DashboardScheduledJobs})));
 // Code that cannot be fetched or rendered leaves the header and other menus usable and offers a reload.
-class LoadBoundary extends Component<{children:ReactNode;inline?:boolean},{failed:boolean}>{
+class LoadBoundary extends Component<{children:ReactNode},{failed:boolean}>{
   state={failed:false};
   static getDerivedStateFromError(){return {failed:true};}
   render(){
     if(!this.state.failed)return this.props.children;
-    return <><Toast message="화면을 불러오지 못했어요 새로고침해 주세요"/>{this.props.inline?null:<div className="sync-empty" role="status"><button type="button" className="sync-row-trigger" onClick={()=>window.location.reload()}>새로고침</button></div>}</>;
+    return <><Toast message="화면을 불러오지 못했어요 새로고침해 주세요"/><div className="sync-empty" role="status"><button type="button" className="sync-row-trigger" onClick={()=>window.location.reload()}>새로고침</button></div></>;
   }
-}
-
-const statusLabels = { normal: "완료", error: "오류", unknown: "미확인" };
-function time(value: string | null) {
-  if (!value) return "—";
-  const parts = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date(value));
-  const part = (type: string) => parts.find(item => item.type === type)?.value ?? "";
-  return <time className="sync-timestamp" dateTime={value}><span>{part("month")}월 {part("day")}일</span>{" "}<strong>{part("hour")}:{part("minute")}</strong></time>;
 }
 
 function Metric({ label, value, unit, icon: Icon, loading, href, onClick }: { href: string; onClick: (event: MouseEvent<HTMLAnchorElement>) => void; label: string; value: number | null; unit: "명" | "건"; icon: LucideIcon; loading: boolean }) {
@@ -73,8 +64,6 @@ export function Dashboard({ admin, pending, error, signOut }: { admin: AdminIden
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const refresh=()=>{setLoading(true);setRevision(value=>value+1);};
-  const [selectedSync,setSelectedSync]=useState<SyncJob|null>(null);
-  if(page!=="dashboard"&&selectedSync)setSelectedSync(null);
   useEffect(() => {
     if(page!=="dashboard")return;
     let disposed = false;
@@ -112,7 +101,6 @@ export function Dashboard({ admin, pending, error, signOut }: { admin: AdminIden
     return()=>animation?.cancel();
   }, [page]);
   const total = data?.summary.totalProfiles ?? null;
-  const rows = data?.sync ?? [];
   const hasError = (data && Object.values(data.errors).some(Boolean)) || provider?.failed;
   const warning = error || (page === "dashboard" && !loading && hasError ? "일부 현황을 불러오지 못했어요" : "");
   return <div className="dashboard-screen">
@@ -136,15 +124,10 @@ export function Dashboard({ admin, pending, error, signOut }: { admin: AdminIden
           <Metric {...metricLink("operations","inquiries")} label="1:1 문의" value={data?.metrics.openInquiries ?? null} unit="건" icon={Headset} loading={loading} />
         </section>
         <div className="dashboard-charts"><ActivityChart trend={data?.trend} failed={Boolean(data?.errors.trend)} period={period} onPeriodChange={setPeriod}/>{provider?<ProviderGauge quota={provider.provider} failed={provider.failed}/>:<ProviderGaugeSkeleton label="스포츠 API 사용량 불러오는 중"/>}</div>
-        <section id="sync" className="dashboard-panel sync-panel" aria-labelledby="sync-heading">
-          <div className="panel-heading"><h2 id="sync-heading">최근 동기화</h2></div>
-          <div className="sync-table-wrap"><table><thead><tr><th scope="col">작업</th><th scope="col">최근 완료</th><th scope="col">상태</th></tr></thead><tbody>{!loading && !data?.errors.sync ? groupSyncRows(rows, Boolean(data?.syncComplete)).map(({task,row,count,status,lastSucceededAt}) => <tr key={task} className="sync-row" onClick={event=>{event.currentTarget.querySelector("button")?.focus({preventScroll:true});setSelectedSync({...row,season:null,league_id:null});}}><th scope="row"><button type="button" className="sync-row-trigger" aria-haspopup="dialog">{task}{count!==null&&count>1?<span className="sync-row-count">{count}개 대상</span>:null}</button></th><td>{time(lastSucceededAt)}</td><td><span className={`sync-status sync-status-${status}`}><i aria-hidden="true" />{statusLabels[status]}</span></td></tr>) : null}</tbody></table></div>
-          {loading || data?.errors.sync || !rows.length ? <div className="sync-empty" role="status">{loading ? "동기화 기록 불러오는 중" : data?.errors.sync ? "동기화 기록을 불러오지 못했어요" : "아직 동기화 기록이 없어요"}</div> : null}
-        </section>
+        {page==='dashboard'?<LoadBoundary><Suspense fallback={<DashboardJobsSkeleton/>}><DashboardScheduledJobs/></Suspense></LoadBoundary>:null}
         </>}
         </div>
         <div hidden={page!=="users"}>{usersVisited?<LoadBoundary><Suspense fallback={<WorkspacePageSkeleton stats={3}/>}><UsersWorkspace active={page==="users"}/></Suspense></LoadBoundary>:null}</div>
-        {selectedSync?<LoadBoundary key={selectedSync.sync_key} inline><Suspense fallback={null}><SyncDetailDialog selection={{kind:"state",job:selectedSync}} onClose={()=>setSelectedSync(null)}/></Suspense></LoadBoundary>:null}
         {page === "operations" || page === "data" ? <LoadBoundary key={page}><Suspense fallback={page === "operations" ? <WorkspacePageSkeleton stats={3} tabs={7}/> : (dataTabFromUrl(window.location.href) === "monitoring" ? <WorkspacePageSkeleton stats={0} tabs={5} tabsFirst shape="monitor"/> : <WorkspacePageSkeleton stats={4} tabs={5} tabsFirst/>)}>{page === "operations" ? <OperationsWorkspace admin={admin} tab={operationTab} onTabChange={tab=>navigate("operations",tab)}/> : <DataWorkspace admin={admin}/>}</Suspense></LoadBoundary> : null}
         </div>
       </main>

@@ -5,7 +5,7 @@ import type {SyncHealth} from './sync-health';
 // Each read runs the full sync health check on the database, so the open screen refreshes twice a minute.
 export const SYNC_HEALTH_REFRESH_MS=30000;
 
-export function useSyncHealth(active:boolean){
+export function useSyncHealth(active:boolean,refreshMs=SYNC_HEALTH_REFRESH_MS){
  const [data,setData]=useState<SyncHealth|null>(null),[error,setError]=useState(''),[revision,setRevision]=useState(0);
  useEffect(()=>{
   if(!active)return;
@@ -16,9 +16,9 @@ export function useSyncHealth(active:boolean){
    catch{if(!disposed)setError('동기화 상태를 확인할 수 없어요');}
    finally{pending=false;}
   };
-  void load();const timer=setInterval(()=>void load(),SYNC_HEALTH_REFRESH_MS);
+  void load();const timer=setInterval(()=>void load(),refreshMs);
   const visible=()=>{if(!document.hidden)void load();};document.addEventListener('visibilitychange',visible);
   return()=>{disposed=true;clearInterval(timer);document.removeEventListener('visibilitychange',visible);};
- },[active,revision]);
+ },[active,refreshMs,revision]);
  return {data,error,reload:()=>setRevision(value=>value+1)};
 }

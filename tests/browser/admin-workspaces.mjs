@@ -88,7 +88,7 @@ async function auditDropdowns(page,scope){
   let release;const gate=new Promise(resolve=>{release=resolve;});let requests=0;await page.route('**/api/admin/project-restart',async route=>{requests++;await gate;await route.fulfill({status:503,json:{error:'QA 처리 실패'}});});await ready(page);await page.getByRole('button',{name:'DB 서버 재시작',exact:true}).click();const modal=page.getByRole('dialog');await modal.getByRole('button',{name:'개발 DB 재시작',exact:true}).click();await modal.getByRole('button',{name:'재시작 요청 중',exact:true}).waitFor();await page.mouse.click(8,8);await page.keyboard.press('Escape');assert.equal(await modal.isVisible(),true);assert.equal(await modal.getByRole('button',{name:'닫기',exact:true}).isDisabled(),true);release();await modal.getByRole('alert').filter({hasText:'QA 처리 실패'}).waitFor();await page.mouse.click(8,8);await modal.waitFor({state:'hidden'});assert.equal(requests,1);assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
  },{page:'data',initial:{monitoring:true,restart:'accepted'}});
  await run(browser,'Retired overview URLs open server monitoring without duplicate panels',async page=>{
-  await ready(page);const tabs=page.getByRole('navigation',{name:'관리 항목',exact:true});assert.equal(await tabs.getByRole('button',{name:'전체 현황',exact:true}).count(),0);await page.getByRole('heading',{name:'서버 모니터링',exact:true}).waitFor();assert.equal(await page.getByRole('heading',{name:'최근 동기화',exact:true}).count(),0);assert.equal(await page.getByRole('heading',{name:'다가오는 경기',exact:true}).count(),0);assert.equal(await page.evaluate(()=>window.qa.reads.filter(row=>row.name==='dataSummary'||(row.name==='fixtures'&&row.args?.upcoming)).length),0);assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
+  await ready(page);const tabs=page.getByRole('navigation',{name:'관리 항목',exact:true});assert.equal(await tabs.getByRole('button',{name:'전체 현황',exact:true}).count(),0);await page.getByRole('heading',{name:'서버 모니터링',exact:true}).waitFor();assert.equal(await page.getByRole('heading',{name:'예약 작업',exact:true}).count(),0);assert.equal(await page.getByRole('heading',{name:'다가오는 경기',exact:true}).count(),0);assert.equal(await page.evaluate(()=>window.qa.reads.filter(row=>row.name==='dataSummary'||(row.name==='fixtures'&&row.args?.upcoming)).length),0);assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
  },{page:'data',tab:'overview',initial:{monitoring:true}});
  await run(browser,'Data tabs keep navigation, monitoring, filters and loaded summaries mounted without refetching',async page=>{
   const monitoring=[];page.on('request',request=>{if(new URL(request.url()).pathname==='/api/admin/system-metrics')monitoring.push(request.postDataJSON().range);});
@@ -239,19 +239,41 @@ async function auditDropdowns(page,scope){
   await dialog.getByRole('button',{name:'개발 DB 재시작',exact:true}).click();await dialog.waitFor({state:'hidden'});assert.equal(requests.length,2);assert.equal(requests[0].requestId,requests[1].requestId);assert.equal(await page.getByRole('button',{name:'DB 서버 재시작',exact:true}).isDisabled(),true);
  },{page:'data',initial:{monitoring:true,restart:'accepted'}});
 
- await run(browser,'Dashboard metrics, chart keyboard controls and recent sync',async page=>{
+ await run(browser,'Dashboard metrics, chart keyboard controls and scheduled jobs',async page=>{
   await ready(page);assert.deepEqual(await page.locator('.metric-heading h2').allTextContents(),['전체 사용자','커뮤니티','직관 인증','1:1 문의']);assert.equal(await page.locator('.metric-value .visually-hidden').allTextContents().then(v=>v.join(',')),'20,123,42,2');
   const period=page.getByRole('combobox',{name:'이용 추이 기간: 최근 7일',exact:true});await period.focus();await page.keyboard.press('ArrowDown');await page.keyboard.press('End');await page.keyboard.press('Enter');assert.equal(await page.getByRole('combobox',{name:'이용 추이 기간: 최근 30일',exact:true}).count(),1);assert.equal(await page.locator('.line-day').count(),30);
   const sync=page.locator('.sync-panel');
-  assert.deepEqual(await sync.locator('thead th').allTextContents(),['작업','최근 완료','상태']);
+  await sync.getByRole('heading',{name:'예약 작업',exact:true}).waitFor();
+  await sync.getByText('수집 오류',{exact:true}).waitFor();
+  assert.deepEqual(await sync.locator('thead th').allTextContents(),['작업','예약 주기','최근 예약 실행','현재 상태']);
   assert.equal(await sync.getByRole('searchbox').count(),0);assert.equal(await sync.getByRole('combobox').count(),0);
-  assert.equal(await sync.locator('tbody tr').count(),2);
-  assert.equal(await sync.locator('tbody tr').first().locator('time').getAttribute('datetime'),'2026-10-19T00:01:00Z');
-  assert.equal(await sync.locator('tbody tr').nth(1).locator('td').first().textContent(),'—');
+  const rows=sync.locator('tbody tr');
+  assert.equal(await rows.count(),7);
+  const statuses=(await rows.locator('td:last-child').allTextContents()).map(value=>value.trim());
+  assert.deepEqual(new Set(statuses.slice(0,2)),new Set(['실행 지연','수집 오류']));
+  assert.deepEqual(statuses.slice(2),['확인 불가','예약 정상','예약 정상','예약 정상','중단됨']);
+  const summary=await sync.locator('[aria-label="예약 작업 요약"]').textContent();
+  for(const label of ['정상\\s*3개','오류\\s*2개','확인 필요\\s*1개','중단\\s*1개'])assert.match(summary,new RegExp(label));
+  const squadRows=rows.filter({has:page.getByRole('button',{name:'구단 선수단 예약 작업 정보',exact:true})});
+  assert.equal(await squadRows.count(),2);
+  assert.deepEqual(new Set((await squadRows.locator('td:first-of-type').allTextContents()).map(value=>value.trim())),new Set(['매분','매일 04시 10분']));
+  const delayed=rows.filter({has:page.getByRole('button',{name:'경기 후 데이터 갱신 예약 작업 정보',exact:true})});
+  const recentRun=delayed.locator('time');
+  assert.equal(Date.parse(await recentRun.getAttribute('datetime')),Date.parse('2026-10-18T23:50:00Z'));
+  for(const label of ['구단 시즌 통계','선수단 재시도']){
+   const recent=rows.filter({has:page.getByRole('button',{name:`${label} 예약 작업 정보`,exact:true})}).locator('td').nth(1);
+   assert.equal((await recent.textContent()).trim(),'—');
+   assert.equal(await recent.locator('time').count(),0);
+  }
   for(const width of [1440,390,320]){
    await page.setViewportSize({width,height:1000});
-   assert.equal(await sync.getByRole('columnheader',{name:'최근 완료',exact:true}).isVisible(),true);
-   assert.equal(await sync.locator('tbody tr').first().locator('time').isVisible(),true);
+   assert.equal(await sync.getByRole('columnheader',{name:'예약 주기',exact:true}).isVisible(),width===1440);
+   assert.equal(await sync.getByRole('columnheader',{name:'최근 예약 실행',exact:true}).isVisible(),true);
+   assert.equal(await sync.getByRole('columnheader',{name:'현재 상태',exact:true}).isVisible(),true);
+   assert.equal(await rows.getByRole('rowheader').count(),7);
+   assert.equal(await delayed.getByRole('rowheader').getByText('매분',{exact:true}).isVisible(),width<1440);
+   assert.equal(await recentRun.isVisible(),true);
+   assert.equal(await sync.locator('.sync-table-wrap').evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   }
   const refresh=page.locator('.dashboard-title-row').getByRole('button',{name:'새로고침',exact:true});
@@ -261,7 +283,25 @@ async function auditDropdowns(page,scope){
   await page.waitForFunction(before=>window.qa.reads.filter(row=>row.name==='admin_get_dashboard_summary').length===before+1,reads);
   await ready(page);
   assert.equal(await page.locator('.metric-value .visually-hidden').allTextContents().then(v=>v.join(',')),'20,123,42,2');
- });
+ },{initial:{dashboardJobs:true,monitoring:'dashboard-jobs'}});
+ await run(browser,'Dashboard scheduled jobs distinguish failed reads, empty results and recovered rows',async page=>{
+  const sync=page.locator('.sync-panel');
+  const error=sync.getByText('동기화 상태를 확인할 수 없어요',{exact:true});
+  const empty=sync.getByText('등록된 예약 작업이 없어요',{exact:true});
+  await error.waitFor();
+  assert.equal(await empty.count(),0);
+  assert.equal(await sync.locator('tbody tr').count(),0);
+  await page.evaluate(()=>{window.qa.fail=[];window.qa.dashboardJobsEmpty=true;});
+  await sync.getByRole('button',{name:'다시 불러오기',exact:true}).click();
+  await empty.waitFor();
+  assert.equal(await error.count(),0);
+  await page.evaluate(()=>{window.qa.dashboardJobsEmpty=false;});
+  await page.locator('.dashboard-title-row').getByRole('button',{name:'새로고침',exact:true}).click();
+  await sync.getByRole('button',{name:'경기 후 데이터 갱신 예약 작업 정보',exact:true}).waitFor();
+  assert.equal(await empty.count(),0);
+  assert.equal(await sync.locator('tbody tr').count(),7);
+  assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
+ },{initial:{dashboardJobs:true,fail:['syncHealth']}});
  await run(browser,'Dashboard cards and persistent header, history and account keyboard',async page=>{
   await ready(page);await page.evaluate(()=>window.header=document.querySelector('.dashboard-header'));
   for(const [label,section,operation] of [['전체 사용자','사용자',null],['커뮤니티','운영 관리','커뮤니티'],['직관 인증','운영 관리','직관 인증'],['1:1 문의','운영 관리','1:1 문의']]){
@@ -954,9 +994,21 @@ async function auditDropdowns(page,scope){
  await run(browser,'Automatic sync viewers see a read-only compact modal without execution controls',async page=>{
   await ready(page);assert.equal(await page.getByRole('button',{name:'수동 동기화',exact:true}).count(),0);await page.locator('.automatic-sync-table tbody tr').first().click();const modal=page.getByRole('dialog',{name:'실시간 경기',exact:true});await modal.waitFor();assert.equal(await modal.getByRole('button',{name:'수동 동기화',exact:true}).count(),0);assert.equal(await modal.locator('.sync-technical-details').count(),0);await closeDialog(page);assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
  },{page:'data',tab:'sync',role:'viewer',initial:{monitoring:true,syncOverview:true}});
- for(const theme of ['light','dark'])await run(browser,`Dashboard sync ${theme} opens recorded sync details from the row and restores keyboard focus`,async page=>{
-  await ready(page);const row=page.locator('.sync-panel tbody tr').first(),trigger=row.getByRole('button');await trigger.focus();await page.keyboard.press('Enter');const modal=page.getByRole('dialog',{name:'데이터 갱신 정보',exact:true});await modal.waitFor();await modal.getByText('실시간 경기',{exact:true}).waitFor();await page.mouse.click(8,8);await modal.waitFor({state:'hidden'});assert.equal(await trigger.evaluate(el=>document.activeElement===el),true);assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
- },{theme});
+ for(const theme of ['light','dark'])await run(browser,`Dashboard scheduled jobs ${theme} opens read-only job details and restores keyboard focus`,async page=>{
+  await ready(page);
+  const href=page.url();
+  const trigger=page.locator('.sync-panel').getByRole('button',{name:'경기 후 데이터 갱신 예약 작업 정보',exact:true});
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  const modal=page.getByRole('dialog',{name:'경기 후 데이터 갱신',exact:true});
+  await modal.getByText('예정된 예약 실행이 3분 넘게 확인되지 않았어요',{exact:true}).waitFor();
+  assert.equal(await modal.getByRole('button',{name:'재시도',exact:true}).count(),0);
+  assert.equal(page.url(),href);
+  await page.mouse.click(8,8);
+  await modal.waitFor({state:'hidden'});
+  assert.equal(await trigger.evaluate(el=>document.activeElement===el),true);
+  assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
+ },{theme,role:'super_admin',initial:{dashboardJobs:true,environment:'production'}});
  for(const theme of ['light','dark'])await run(browser,`Fixture all leagues ${theme} start in date order across divisions without a shared round filter`,async page=>{
   await ready(page);await dataTab(page,'경기 일정');await ready(page);await page.getByRole('combobox',{name:'리그: 전체 리그',exact:true}).waitFor();assert.deepEqual(await statValues(page),['20경기','3경기','0경기','0경기']);assert.equal(await page.getByRole('combobox',{name:/^라운드:/}).count(),0);const table=page.locator('.fixture-schedule-table');assert.equal(await table.locator('tbody tr').count(),15);await page.getByRole('button',{name:'다음',exact:true}).click();await ready(page);assert.deepEqual(await table.locator('tbody tr td:first-of-type').allTextContents(),['K리그 1','K리그 1','K리그 1','K리그 1','K리그 2']);
   await select(page,'리그','K리그 2');await ready(page);assert.deepEqual(await statValues(page),['1경기','1경기','0경기','0경기']);await page.getByRole('combobox',{name:'라운드: 전체 라운드',exact:true}).waitFor();await select(page,'라운드','7라운드');await select(page,'구단','수원 삼성');await ready(page);await select(page,'리그','전체 리그');await ready(page);assert.equal(await page.getByRole('combobox',{name:/^라운드:/}).count(),0);assert.equal(await page.getByRole('combobox',{name:'구단: 전체 구단',exact:true}).count(),1);assert.equal(await page.getByRole('button',{name:'이전',exact:true}).isDisabled(),true);const last=await page.evaluate(()=>window.qa.reads.filter(row=>row.name==='fixtures').at(-1).args);assert.equal(last.league,'all');assert.equal(last.round,'all');assert.equal(last.page,1);assert.equal(await page.evaluate(()=>window.qa.writes.length),0);

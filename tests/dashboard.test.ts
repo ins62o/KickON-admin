@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseSummary, parseMetrics, parseTrend, visibleDays, activityRate, syncStatus, groupSyncRows } from "../src/dashboard/data.ts";
+import { parseSummary, parseMetrics, parseTrend, visibleDays, activityRate } from "../src/dashboard/data.ts";
 
 test("missing and invalid counts stay unknown while real zero is preserved", () => {
   assert.deepEqual(parseSummary({totalProfiles:0,syncAvailable:true,failedSyncCount:0}), {totalProfiles:0,failedSyncCount:0});
@@ -24,15 +24,6 @@ test("activity rate never reports missing, impossible, or empty populations as s
   assert.equal(activityRate(0,10),0);
   for (const pair of [[null,10],[0,0],[12,10],[2,null]] as const) assert.equal(activityRate(...pair),null);
 });
-
-test("recorded sync results never call completed daily or one-time jobs delayed", () => {
-  assert.equal(syncStatus({last_succeeded_at:null,last_error:null}),"unknown");
-  assert.equal(syncStatus({last_succeeded_at:"2026-10-18T11:50:00Z",last_error:"failed"}),"error");
-  assert.equal(syncStatus({last_succeeded_at:"2026-10-18T10:00:00Z",last_error:null}),"normal");
-  assert.equal(syncStatus({last_succeeded_at:"2026-10-18T11:50:00Z",last_error:null}),"normal");
-  assert.equal(syncStatus({last_succeeded_at:"2026-09-01T00:00:00Z",last_error:null}),"normal");
-});
-
 
 test("dashboard metrics preserve zero and reject missing or invalid counts independently", () => {
   assert.deepEqual(parseMetrics({posts:12,attendances:0,openInquiries:3}), {posts:12,attendances:0,openInquiries:3});
@@ -119,55 +110,26 @@ test('a failed live check reuses the record already read instead of querying it 
   assert.equal(result.provider.used,20);assert.equal(result.failed,false);
 });
 
-test('the dashboard can skip the slow provider check so its own cards render first',async()=>{
+test('the dashboard reads its cards without the provider check or legacy sync table',async()=>{
   const {readDashboard}=await import('../src/dashboard/data.ts');
   const calls:string[]=[];
-  const rows={select(){return this;},order(){return this;},limit(){return this;},then(resolve:(value:unknown)=>void){resolve({data:[],error:null});}};
+  const tables:string[]=[];
+  const responses:Record<string,unknown>={
+    admin_get_dashboard_summary:{totalProfiles:20,syncAvailable:false,failedSyncCount:null},
+    admin_get_dashboard_metrics:{posts:123,attendances:0,openInquiries:2},
+    admin_get_active_user_trend:{today:'2026-10-18',trackingStartedOn:'2026-10-18',daily:[{date:'2026-10-18',dau:4,mau:9}]},
+  };
   const client={
     auth:{getSession:async()=>{calls.push('provider-session');return {data:{session:null},error:null};}},
-    rpc:async(name:string)=>{calls.push(name);if(name==='get_admin_provider_usage')throw Error('provider must not be read');return {data:null,error:{message:'unavailable'}};},
-    from:()=>rows,
+    rpc:async(name:string)=>{calls.push(name);return {data:responses[name],error:null};},
+    from:(name:string)=>{tables.push(name);throw Error('unexpected table read');},
   };
   const result=await readDashboard(client as never,2000,'production',{provider:false});
-  assert.equal(calls.includes('provider-session'),false);
-  assert.equal(calls.includes('get_admin_provider_usage'),false);
+  assert.deepEqual(tables,[]);
+  assert.deepEqual(calls.sort(),['admin_get_active_user_trend','admin_get_dashboard_metrics','admin_get_dashboard_summary']);
+  assert.equal(result.summary.totalProfiles,20);
+  assert.deepEqual(result.metrics,{posts:123,attendances:0,openInquiries:2});
+  assert.deepEqual(result.trend.daily,[{date:'2026-10-18',dau:4,mau:9}]);
   assert.equal(result.errors.provider,false);
   assert.equal(result.provider.rate,null);
-  assert.equal(result.syncComplete,false);
-  assert.deepEqual(calls.sort(),['admin_get_active_user_trend','admin_get_dashboard_metrics','admin_get_dashboard_summary']);
-});
-
-test("recent sync lists each task once with its scope count, newest success and worst status",()=>{
-  const row=(sync_key:string,last_succeeded_at:string|null,last_error:string|null=null,last_attempted_at:string|null=last_succeeded_at)=>({sync_key,last_attempted_at,last_succeeded_at,last_error});
-  const rows=[
-    row("live:kleague","2026-11-23T11:56:00Z"),
-    row("team-metrics:kleague","2026-11-22T19:40:00Z"),
-    row("team-metrics:kleague2","2026-11-22T19:41:00Z"),
-    row("squad:kleague:seoul","2026-11-22T19:10:00Z"),
-    row("squad:kleague:ulsan","2026-11-21T19:10:00Z","provider timeout","2026-11-22T19:10:00Z"),
-    row("squad:kleague2:suwon",null,null,"2026-11-22T19:09:00Z"),
-  ];
-  const groups=groupSyncRows(rows,true);
-  assert.deepEqual(groups.map(({task,count,status,lastSucceededAt,row})=>[task,count,status,lastSucceededAt,row.sync_key]),[
-    ["실시간 경기",1,"normal","2026-11-23T11:56:00Z","live:kleague"],
-    ["구단 시즌 통계",2,"normal","2026-11-22T19:41:00Z","team-metrics:kleague"],
-    ["구단 선수단",3,"error","2026-11-22T19:10:00Z","squad:kleague:ulsan"],
-  ]);
-  assert.equal(groupSyncRows(Array.from({length:9},(_,index)=>row(`custom-${index}`,null)),true,6).length,6);
-  assert.deepEqual(groupSyncRows(rows,false).map(group=>group.count),[null,null,null],"a partial read never shows an undercounted scope total");
-});
-
-test("the dashboard counts scopes only when it read every sync state row",async()=>{
-  const {readDashboard}=await import('../src/dashboard/data.ts');
-  const read=async(count:number|null)=>{
-    const options:unknown[]=[];
-    const rows={select(_columns:string,option:unknown){options.push(option);return this;},order(){return this;},limit(){return this;},then(resolve:(value:unknown)=>void){resolve({data:[{sync_key:'squad:kleague:seoul',last_attempted_at:null,last_succeeded_at:null,last_error:null}],error:null,count});}};
-    const client={rpc:async()=>({data:null,error:{message:'unavailable'}}),from:()=>rows};
-    const result=await readDashboard(client as never,2000,'production',{provider:false});
-    assert.deepEqual(options,[{count:'exact'}]);
-    return result.syncComplete;
-  };
-  assert.equal(await read(1),true);
-  assert.equal(await read(2),false);
-  assert.equal(await read(null),false);
 });

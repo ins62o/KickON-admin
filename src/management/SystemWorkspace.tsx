@@ -1,11 +1,10 @@
-import {adminApiUrl} from '../auth/api.ts';
 import {useCallback,useEffect,useId,useMemo,useState,type PointerEvent} from 'react';
-import {authClient,authEnvironment} from '../auth/client';
 import {dateLabel} from './model';
 import type {MonitoringResponse,ResourceUsage,SystemSample,HealthStatus} from './system-health';
 import {Badge,Empty,Refresh,WorkspaceSkeleton} from './WorkspaceUI';
 import {buildResourceChart,resourceChartPoint,resourceChartSize,resourceChartY} from './resource-chart';
 import {resourceRanges,isResourceRange,resourceSampleStaleMs,type ResourceCollectionObservation,type ResourceRange} from './system-health';
+import {cloudResourceObservation,readSystemMonitoring} from './system-monitoring';
 import {CustomSelect} from '../components/CustomSelect';
 import {Toast} from '../components/Toast';
 import {DatabaseRestartControl} from './DatabaseRestartControl';
@@ -66,17 +65,10 @@ export function SystemWorkspace({active,revision,refresh,onCollectionObservation
   const load=async()=>{
    if(pending)return;pending=true;setRefreshing(true);setNow(Date.now());
    try{
-    const session=await authClient!.auth.getSession();
-    if(session.error||!session.data.session)throw Error('로그인 상태를 확인해 주세요');
-    const response=await fetch(adminApiUrl('system-metrics'),{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${session.data.session.access_token}`},body:JSON.stringify({environment:authEnvironment,range}),signal:AbortSignal.timeout(15000)});
-    const body=await response.json();
-    if(!response.ok)throw Error(body.error||'서버 모니터링 정보를 불러오지 못했어요');
-    if(!body.current||body.range!==range||!Array.isArray(body.history)||!Array.isArray(body.events))throw Error('서버 모니터링 응답을 확인할 수 없어요');
+    const result=await readSystemMonitoring(range);
     if(!disposed){
-     const result:MonitoringResponse={...body,range};
      setData(result);setError('');
-     const {observedAt,status}=result.current;
-     onCollectionObservation(result.collectionSource==='cloud'?{observedAt,status}:null);
+     onCollectionObservation(cloudResourceObservation(result));
     }
    }catch{if(!disposed){setError('모니터링 연결을 확인할 수 없어요 마지막 수집 시각을 확인해 주세요');onCollectionObservation(null);}}
    finally{pending=false;if(!disposed){setRefreshing(false);setNow(Date.now());}}

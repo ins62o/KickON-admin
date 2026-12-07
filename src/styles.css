@@ -17,6 +17,7 @@
 @source "./dashboard/AdminHeader.tsx";
 @source "./dashboard/Dashboard.tsx";
 @source "./dashboard/DashboardCharts.tsx";
+@source "./dashboard/DashboardScheduledJobs.tsx";
 @source "./dashboard/DashboardSkeleton.tsx";
 @source "./dashboard/data.ts";
 @source "./dashboard/navigation.ts";
@@ -84,6 +85,7 @@
 @source "./management/sync-model.ts";
 @source "./management/sync-reads.ts";
 @source "./management/system-health.ts";
+@source "./management/system-monitoring.ts";
 @source "./management/team-detail.ts";
 @source "./management/useResource.ts";
 @source "./management/useSyncHealth.ts";
