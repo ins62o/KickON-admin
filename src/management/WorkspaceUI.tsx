@@ -1,9 +1,9 @@
 import {useEffect,useId,useRef,useState,type ReactNode} from "react";
 import {Search,X,RefreshCw,Inbox,TriangleAlert,ChevronLeft,ChevronRight} from "lucide-react";
 import {AnimatedNumber} from "../components/AnimatedNumber";
+import {SpinnerIcon} from "../components/LoadingSpinner";
 import {Toast} from "../components/Toast";
 import {ActionButton,Badge as SeedBadge,Icon,Tabs,TextField,usePagination} from "@seed-design/react";
-export {WorkspaceSkeleton} from "./WorkspaceSkeleton";
 import {CustomSelect} from '../components/CustomSelect';
 export function WorkspaceTabs({value,items,onChange,children,label="관리 항목",mobileSelect=false}:{value:string;items:{value:string;label:string;count?:number|null}[];onChange:(value:string)=>void;children?:ReactNode;label?:string;mobileSelect?:boolean}){
   const select=mobileSelect?<div className="workspace-tabs-mobile"><CustomSelect label={label} value={value} options={items} onChange={onChange}/></div>:null;
@@ -14,9 +14,9 @@ export function WorkspaceTabs({value,items,onChange,children,label="관리 항�
 export function SearchField({value,onChange,placeholder="검색"}:{value:string;onChange:(value:string)=>void;placeholder?:string}){
   return <TextField.Root className="workspace-seed-search" size="responsive"><TextField.PrefixIcon svg={<Search aria-hidden="true"/>}/><TextField.Input type="search" value={value} aria-label={placeholder} placeholder={placeholder} onChange={event=>onChange(event.target.value)}/></TextField.Root>;
 }
-export function Stat({label,value,unit="",children,loading=false,onClick,pressed,disabled=false}:{label:string;value:number|null;unit?:string;children?:ReactNode;loading?:boolean;onClick?:()=>void;pressed?:boolean;disabled?:boolean}){
+export function Stat({label,value,unit="",children,loading=false,indicator=true,onClick,pressed,disabled=false}:{label:string;value:number|null;unit?:string;children?:ReactNode;loading?:boolean;indicator?:boolean;onClick?:()=>void;pressed?:boolean;disabled?:boolean}){
   const Component=onClick?"button":"article";
-  return <Component type={onClick?"button":undefined} className={`workspace-stat${onClick?" workspace-stat-link":""}`} aria-busy={loading} aria-label={onClick?`${label} 목록 보기`:undefined} aria-pressed={onClick?pressed:undefined} disabled={onClick?disabled:undefined} onClick={onClick}><span>{label}</span><strong>{loading?<><span className="skeleton-line workspace-stat-loading" aria-hidden="true"/><span className="visually-hidden">불러오는 중</span></>:value===null?"—":<AnimatedNumber value={value}/>}<small>{loading||value===null?"":unit}</small></strong>{children}</Component>;
+  return <Component type={onClick?"button":undefined} className={`workspace-stat${onClick?" workspace-stat-link":""}`} aria-busy={loading} aria-label={onClick?`${label} 목록 보기`:undefined} aria-pressed={onClick?pressed:undefined} disabled={onClick?disabled:undefined} onClick={onClick}><span>{label}</span><strong>{loading?<>{indicator?<SpinnerIcon/>:null}<span className="visually-hidden">불러오는 중</span></>:value===null?"—":<AnimatedNumber value={value}/>}<small>{loading||value===null?"":unit}</small></strong>{children}</Component>;
 }
 export function Empty({error="",message="등록된 내용이 없어요",retry}:{error?:string;message?:string;retry?:()=>void}){
   const StateIcon=error?TriangleAlert:Inbox;

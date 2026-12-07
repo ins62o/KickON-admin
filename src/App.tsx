@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { DashboardSkeleton } from "./dashboard/DashboardSkeleton";
+import { DashboardLoading } from "./dashboard/DashboardLoading";
 import { LoginPage } from "./components/LoginPage";
 import { useAdminAuth } from "./auth/use-admin-auth";
 import { Dashboard } from "./dashboard/Dashboard";
@@ -15,7 +15,7 @@ export default function App() {
       if(url!==window.location.href)window.history.replaceState(null,"",url);
     }
   }, [auth.admin, auth.checking]);
-  if (auth.checking) return <DashboardSkeleton/>;
+  if (auth.checking) return <DashboardLoading/>;
   if (!auth.admin) return <LoginPage checking={auth.checking} pending={auth.pending} error={auth.error} signIn={auth.signIn} />;
   return <Dashboard key={auth.admin.userId} admin={auth.admin} pending={auth.pending} error={auth.error} signOut={auth.signOut} />;
 }

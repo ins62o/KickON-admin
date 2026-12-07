@@ -11,14 +11,15 @@
 @source "./components/DatePicker.tsx";
 @source "./components/date-picker.ts";
 @source "./components/EnvironmentSelect.tsx";
+@source "./components/LoadingSpinner.tsx";
 @source "./components/LoginPage.tsx";
 @source "./components/ThemeToggle.tsx";
 @source "./components/Toast.tsx";
 @source "./dashboard/AdminHeader.tsx";
 @source "./dashboard/Dashboard.tsx";
 @source "./dashboard/DashboardCharts.tsx";
+@source "./dashboard/DashboardLoading.tsx";
 @source "./dashboard/DashboardScheduledJobs.tsx";
-@source "./dashboard/DashboardSkeleton.tsx";
 @source "./dashboard/data.ts";
 @source "./dashboard/navigation.ts";
 @source "./main.tsx";
@@ -56,7 +57,7 @@
 @source "./management/TeamMark.tsx";
 @source "./management/TeamStandings.tsx";
 @source "./management/UsersWorkspace.tsx";
-@source "./management/WorkspaceSkeleton.tsx";
+@source "./management/UsersWorkspaceFrame.tsx";
 @source "./management/WorkspaceUI.tsx";
 @source "./management/activity-list.ts";
 @source "./management/app-releases.ts";
@@ -333,7 +334,9 @@ main:focus, h2:focus { outline: none; }
 .login-screen .login-submit:hover { background:var(--admin-primary-hover); }
 .login-submit svg { flex-shrink:0; }
 .login-screen .login-submit:disabled { background:var(--admin-inset); color:var(--admin-muted); cursor:wait; }
-.login-spinner { animation:login-spin 1s linear infinite; }
+.spinner-icon { flex-shrink:0; animation:spinner-rotate 1s linear infinite; }
+.loading-spinner { display:grid; place-items:center; min-height:clamp(160px,28vh,240px); color:var(--admin-accent-ink); }
+.loading-spinner[data-variant="page"] { min-height:clamp(240px,50vh,420px); }
 .login-permission-note { display:flex; align-items:center; justify-content:center; gap:var(--space-2); margin:var(--space-6) 0 0; color:var(--admin-quiet); font-size:12px; line-height:1.6; }
 .login-permission-note svg { flex-shrink:0; }
 .login-footer { margin-top:48px; color:var(--admin-quiet); font-size:12px; }
@@ -342,7 +345,7 @@ main:focus, h2:focus { outline: none; }
 .authenticated-session button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 8px 12px; border: 0; border-radius: 18px; background: #0a0a0a; color: #fff; font-size: 11px; }
 .authenticated-session button:disabled { opacity: .6; cursor: wait; }
 .authenticated-session p { flex-basis: 100%; color: #a43128; margin: 0; font-size: 11px; line-height: 1.6; }
-@keyframes login-spin { to { transform: rotate(360deg); } }
+@keyframes spinner-rotate { to { transform:rotate(360deg); } }
 @media(max-width:809px) {
   .login-screen .header-inner { padding:var(--space-4) var(--space-6); }
   .login-page { padding:48px var(--space-6); }
@@ -353,7 +356,7 @@ main:focus, h2:focus { outline: none; }
   .hero .login-content h1 { font-size:38px; }
   .login-permission-note { font-size:11px; }
 }
-@media (prefers-reduced-motion: reduce) { .login-spinner { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .spinner-icon { animation:none; } }
 
 /* Official brand artwork retains its original paths, colors and aspect ratio. */
 .wordmark { padding: 0; font-style: normal; }

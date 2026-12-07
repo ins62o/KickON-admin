@@ -117,6 +117,43 @@ async function auditDropdowns(page,scope){
  await run(browser,'Users pending reads finish once while another menu is active',async page=>{
   await ready(page);await page.evaluate(()=>window.qa.delay=500);await menu(page,'사용자').click();await page.waitForFunction(()=>window.qa.reads.some(row=>row.name==='memberActivity'));await menu(page,'운영 관리').click();await ready(page);await menu(page,'사용자').click();await ready(page);assert.equal(await page.locator('.member-row').count(),15);assert.equal(await page.evaluate(()=>window.qa.reads.filter(row=>row.name==='members').length),1);assert.equal(await page.evaluate(()=>window.qa.reads.filter(row=>row.name==='memberActivity').length),1);
  });
+ await run(browser,'Users show one stable spinner on first load and keep the cached list visible on return',async(page,context)=>{
+  await ready(page);
+  await page.evaluate(()=>window.qa.delay=1500);
+  let release;
+  const pendingModule=new Promise(resolve=>{release=resolve;});
+  await context.route('**/src/management/UsersWorkspace.tsx*',async route=>{await pendingModule;await route.continue();});
+  const spinner=page.getByRole('status',{name:'사용자 목록 불러오는 중',exact:true});
+  const visibleSpinners=page.locator('.loading-spinner:visible');
+  const widths=[1440,390,320];
+  const spinnerPositions=async()=>{
+   const positions=[];
+   for(const width of widths){
+    await page.setViewportSize({width,height:1000});
+    const box=await spinner.boundingBox();
+    assert.ok(box,`Spinner is visible at ${width}px`);
+    positions.push(box.y);
+   }
+   return positions;
+  };
+  await menu(page,'사용자').click();
+  try{
+   await spinner.waitFor({timeout:3000});
+   assert.notEqual(await spinner.locator('.spinner-icon').evaluate(el=>getComputedStyle(el).animationName),'none');
+   const before=await spinnerPositions();
+   assert.equal(await visibleSpinners.count(),1);
+   release();
+   await page.getByRole('searchbox',{name:'닉네임 · 사용자 ID 검색',exact:true}).waitFor();
+   const after=await spinnerPositions();
+   widths.forEach((width,index)=>assert.ok(Math.abs(before[index]-after[index])<=1,`Spinner stays in place at ${width}px`));
+   assert.equal(await visibleSpinners.count(),1);
+  }finally{release();}
+  await ready(page);assert.equal(await page.locator('.member-row').count(),15);
+  await menu(page,'대시보드').click();await menu(page,'사용자').click();
+  assert.equal(await spinner.count(),0);
+  assert.equal(await page.locator('.member-row:visible').count(),15);
+  assert.equal(await page.locator('#dashboard-main').evaluate(el=>Number(getComputedStyle(el).opacity)),1);
+ },{context:{viewport:{width:390,height:1000},reducedMotion:'no-preference'}});
  await run(browser,'Users cached detail closes on history navigation and stays closed on return',async page=>{
   await ready(page);await menu(page,'사용자').click();await ready(page);await page.getByRole('button',{name:'테스트 팬 00',exact:true}).click();await page.getByRole('dialog').waitFor();await page.goBack();await page.getByRole('heading',{name:'대시보드',level:1,exact:true}).waitFor();assert.equal(await page.getByRole('dialog').count(),0);await page.goForward();await page.getByRole('heading',{name:'사용자',level:1,exact:true}).waitFor();assert.equal(await page.getByRole('dialog').count(),0);assert.equal(await page.evaluate(()=>window.qa.reads.filter(row=>row.name==='members').length),1);
  });
@@ -350,6 +387,23 @@ async function auditDropdowns(page,scope){
   await summary.getByText('주의 3개',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
  },{initial:{dashboardJobs:true,dashboardJobsGrid:true,monitoring:'dashboard-jobs'}});
+ await run(browser,'Dashboard scheduled jobs show only nonzero counts',async page=>{
+  const sync=page.locator('.sync-panel');
+  const summary=sync.getByRole('group',{name:'예약 작업 요약',exact:true});
+  await sync.getByText('공급자 불일치',{exact:true}).waitFor();
+  assert.deepEqual(await summary.locator('span').allTextContents(),['주의 1개']);
+  await page.evaluate(()=>{window.qa.providerProjectionMissing=true;});
+  await page.locator('.dashboard-title-row').getByRole('button',{name:'새로고침',exact:true}).click();
+  await sync.getByText('데이터 정합성 오류',{exact:true}).waitFor();
+  assert.deepEqual(await summary.locator('span').allTextContents(),['경고 1개']);
+ },{initial:{providerStats:2}});
+ await run(browser,'Dashboard scheduled jobs omit the summary when all jobs are healthy',async page=>{
+  const sync=page.locator('.sync-panel');
+  const rows=sync.getByRole('list',{name:'예약 작업 목록',exact:true}).getByRole('listitem');
+  await rows.first().waitFor();
+  assert.equal(await rows.count(),13);
+  assert.equal(await sync.getByRole('group',{name:'예약 작업 요약',exact:true}).count(),0);
+ },{initial:{syncPagination:true}});
  await run(browser,'Dashboard scheduled jobs distinguish failed reads, empty results and recovered rows',async page=>{
   const sync=page.locator('.sync-panel');
   const error=sync.getByText('동기화 상태를 확인할 수 없어요',{exact:true});
@@ -390,7 +444,17 @@ async function auditDropdowns(page,scope){
   await page.getByRole('button',{name:'계정 메뉴',exact:true}).click();await page.getByRole('region',{name:'계정 정보',exact:true}).waitFor();await page.keyboard.press('Escape');
  },{page:'operations',theme});
  await run(browser,'Dashboard failure preserves unknown values and shows Toast',async page=>{await ready(page);assert.equal(await page.locator('.metric-value').first().textContent(),'—');await page.getByRole('alert').waitFor();assert.equal(await page.getByRole('group',{name:'스포츠 API 호출 사용률 집계 불가',exact:true}).count(),1)},{initial:{fail:['admin_get_dashboard_summary','get_admin_provider_usage']}});
- await run(browser,'Loading skeletons replace dashboard data until reads finish',async page=>{await page.locator('.dashboard-body-skeleton').waitFor();assert.equal(await page.locator('.overview-metric-link').count(),0);await ready(page);assert.equal(await page.locator('.overview-metric-link').count(),4)},{initial:{delay:700}});
+ await run(browser,'Dashboard shows the common spinner until its reads finish',async page=>{
+  const spinner=page.getByRole('status',{name:'대시보드 불러오는 중',exact:true});
+  const icon=spinner.locator('.spinner-icon');
+  await icon.waitFor();
+  assert.equal(await icon.evaluate(el=>getComputedStyle(el).animationName),'none');
+  assert.equal(await spinner.getAttribute('aria-busy'),'true');
+  assert.equal(await page.locator('.overview-metric-link').count(),0);
+  await ready(page);
+  assert.equal(await spinner.count(),0);
+  assert.equal(await page.locator('.overview-metric-link').count(),4);
+ },{initial:{delay:700}});
  for(const theme of ['light','dark'])await run(browser,`Users ${theme} list search layout, pagination, sorting, team filters and unknown counts`,async page=>{
   await ready(page);assert.equal(await page.locator('.member-row').count(),15);await page.getByRole('button',{name:'2페이지',exact:true}).click();assert.equal(await page.locator('.member-row').count(),5);assert.match(await page.locator('.member-row').last().textContent(),/—/);await page.getByRole('button',{name:'게시글 많은 순으로 정렬',exact:true}).click();assert.match(await page.locator('.member-row').first().textContent(),/테스트 팬 00/);await page.getByRole('button',{name:'게시글 적은 순으로 정렬',exact:true}).click();assert.match(await page.locator('.member-row').first().textContent(),/테스트 팬 18/);
   assert.equal(await page.getByRole('combobox',{name:/^계정 상태:/}).count(),0);
@@ -473,7 +537,7 @@ async function auditDropdowns(page,scope){
   counts.push(...await list.locator('dd').allTextContents());assert.equal(counts.reduce((sum,count)=>sum+Number(count.replace(/[^0-9]/g,'')),0),3);
  },{page:'users',initial:{memberCount:3,memberTeamEdge:true}});
  await run(browser,'Users team membership waits for roster reads and never turns failed counts into zero',async page=>{
-  const opener=page.getByRole('button',{name:'구단별 가입 현황',exact:true});await opener.click();const modal=page.getByRole('dialog',{name:'구단별 가입 현황',exact:true});await modal.locator('.workspace-skeleton').waitFor();await ready(page);
+  const opener=page.getByRole('button',{name:'구단별 가입 현황',exact:true});await opener.click();const modal=page.getByRole('dialog',{name:'구단별 가입 현황',exact:true});await modal.getByRole('status',{name:'구단별 가입 현황 불러오는 중',exact:true}).waitFor();await ready(page);
   const rows=modal.locator('.team-membership-scroll .team-membership-row');
   assert.equal(await rows.count(),0);await modal.getByText('QA 정보를 불러오지 못했어요 다시 시도해 주세요',{exact:true}).waitFor();
   await page.evaluate(()=>window.qa.fail=[]);await modal.getByRole('button',{name:'다시 불러오기',exact:true}).click();await ready(page);assert.equal(await rows.count(),5);assert.deepEqual(await modal.getByRole('tab').allTextContents(),['K리그 1','K리그 2']);await closeDialog(page);
@@ -692,6 +756,26 @@ async function auditDropdowns(page,scope){
  await run(browser,'Marketing local drafts, duplicate, deletion and search',async page=>{
   await ready(page);await page.locator('.marketing-title-input').fill('테스트 매치데이');await pickDate(page,'경기 날짜','2026-10-24');await page.getByRole('button',{name:'경기 불러오기',exact:true}).click();await page.locator('.matchday-fixture').first().waitFor();await page.getByRole('button',{name:'초안 저장',exact:true}).click();assert.equal(await page.locator('.marketing-draft-card').count(),1);await page.getByRole('button',{name:'복제',exact:true}).click();await page.getByRole('button',{name:'초안 저장',exact:true}).click();assert.equal(await page.locator('.marketing-draft-card').count(),2);await page.getByRole('button',{name:'테스트 매치데이 복사본 초안 삭제',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'초안 삭제',exact:true}).click();assert.equal(await page.locator('.marketing-draft-card').count(),1);await page.getByRole('searchbox',{name:'저장한 초안 검색',exact:true}).fill('없는 초안');await page.getByText('검색한 초안이 없어요',{exact:true}).waitFor();await page.reload();await page.locator('.marketing-draft-card').waitFor();assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
  },{page:'operations',tab:'marketing'});
+ await run(browser,'Marketing matchday uses a spinner on first load and retains the list on refresh',async page=>{
+  await ready(page);
+  await pickDate(page,'경기 날짜','2026-10-24');
+  await page.evaluate(()=>window.qa.delay=600);
+  const load=page.getByRole('button',{name:'경기 불러오기',exact:true});
+  const spinner=page.getByRole('status',{name:'경기 불러오는 중',exact:true});
+  const rows=page.locator('.matchday-fixture');
+  await load.click();
+  await spinner.locator('.spinner-icon').waitFor();
+  assert.equal(await rows.count(),0);
+  await rows.last().waitFor();
+  const names=await rows.allTextContents();
+  assert.equal(names.length,8);
+  await load.click();
+  await page.locator('.matchday-fixtures[aria-busy="true"]').waitFor();
+  assert.equal(await spinner.count(),0);
+  assert.deepEqual(await rows.allTextContents(),names);
+  await ready(page);
+  assert.deepEqual(await rows.allTextContents(),names);
+ },{page:'operations',tab:'marketing'});
  await run(browser,'Marketing matchday list fades at scroll boundaries and exports feed and story images',async page=>{
   await ready(page);
   await pickDate(page,'경기 날짜','2026-10-24');
@@ -774,7 +858,7 @@ async function auditDropdowns(page,scope){
  await run(browser,'Push phase changes retain rows while loading and ignore late responses',async page=>{
   await ready(page);const history=page.locator('.push-recipient-panel'),tags=history.getByRole('navigation',{name:'경기 상태',exact:true});
   await page.evaluate(()=>{window.retainedPushTable=document.querySelector('.push-recipient-table');window.qa.delay=600;});
-  await tags.getByRole('button',{name:'경기 시작',exact:true}).click();await history.locator('div[aria-busy="true"]').waitFor();assert.equal(await history.locator('.workspace-skeleton').count(),0);assert.equal(await history.locator('tbody tr').count(),10);assert.equal(await page.evaluate(()=>window.retainedPushTable===document.querySelector('.push-recipient-table')),true);assert.equal(await history.getByRole('button',{name:'다음',exact:true}).isDisabled(),true);await ready(page);assert.equal(await history.locator('tbody tr').count(),6);assert.equal(await history.locator('tbody').getByText('경기 시작',{exact:true}).count(),6);
+  await tags.getByRole('button',{name:'경기 시작',exact:true}).click();await history.locator('div[aria-busy="true"]').waitFor();assert.equal(await history.locator('.loading-spinner:visible').count(),0);assert.equal(await history.locator('tbody tr').count(),10);assert.equal(await page.evaluate(()=>window.retainedPushTable===document.querySelector('.push-recipient-table')),true);assert.equal(await history.getByRole('button',{name:'다음',exact:true}).isDisabled(),true);await ready(page);assert.equal(await history.locator('tbody tr').count(),6);assert.equal(await history.locator('tbody').getByText('경기 시작',{exact:true}).count(),6);
   await page.evaluate(()=>{window.qa.delay=0;window.qa.readDelays={HALF_TIME:700,SECOND_HALF:30};});await tags.getByRole('button',{name:'전반 종료',exact:true}).click();await history.locator('div[aria-busy="true"]').waitFor();await tags.getByRole('button',{name:'후반 시작',exact:true}).click();await ready(page);assert.equal(await history.locator('tbody').getByText('후반 시작',{exact:true}).count(),6);await page.waitForTimeout(750);assert.equal(await history.locator('tbody').getByText('후반 시작',{exact:true}).count(),6);assert.equal(await history.locator('tbody').getByText('전반 종료',{exact:true}).count(),0);
   await page.evaluate(()=>window.qa.fail=['pushRecipients']);await tags.getByRole('button',{name:'경기 종료',exact:true}).click();await ready(page);await history.getByRole('button',{name:'다시 불러오기',exact:true}).waitFor();assert.equal(await history.locator('tbody tr').count(),0);assert.equal(await history.getByText('0건',{exact:true}).count(),0);assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
  },{page:'data',tab:'push',push:'match',initial:{monitoring:true,pushMode:'FULL'}});

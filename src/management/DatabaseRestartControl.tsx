@@ -1,6 +1,7 @@
+import {SpinnerIcon} from '../components/LoadingSpinner';
 import {adminApiUrl} from '../auth/api.ts';
 import {useState} from 'react';
-import {LoaderCircle,Power} from 'lucide-react';
+import {Power} from 'lucide-react';
 import {authClient,authEnvironment} from '../auth/client';
 import type {RestartCapability} from './system-health';
 import {Dialog} from './WorkspaceUI';
@@ -29,7 +30,7 @@ export function DatabaseRestartControl({capability,now,onRequested,onMessage:set
   {requestId?<Dialog title="DB 서버를 재시작할까요?" pending={pending} onClose={()=>setRequestId(null)} className="database-restart-dialog">
    <div className="database-restart-content"><strong>{environmentLabel} Supabase DB 서버</strong><p>재시작 중에는 앱의 데이터 조회와 저장이 잠시 중단될 수 있어요</p></div>
    {!capability.configured?<div className="database-restart-setup"><p>재시작 연결 설정이 필요해요</p><a href="https://supabase.com/dashboard/account/tokens" target="_blank" rel="noreferrer">Supabase 토큰 설정</a></div>:null}
-   <div className="dialog-actions"><button type="button" className="secondary-button" disabled={pending} onClick={()=>setRequestId(null)}>취소</button><button type="button" className="primary-button" disabled={pending||!capability.configured||cooling} onClick={()=>void submit()}>{pending?<><LoaderCircle size={18} className="system-restart-spinner" aria-hidden="true"/><span className="visually-hidden">재시작 요청 중</span></>:`${environmentLabel} DB 재시작`}</button></div>
+   <div className="dialog-actions"><button type="button" className="secondary-button" disabled={pending} onClick={()=>setRequestId(null)}>취소</button><button type="button" className="primary-button" disabled={pending||!capability.configured||cooling} onClick={()=>void submit()}>{pending?<><SpinnerIcon size={18}/><span className="visually-hidden">재시작 요청 중</span></>:`${environmentLabel} DB 재시작`}</button></div>
   </Dialog>:null}
  </>;
 }

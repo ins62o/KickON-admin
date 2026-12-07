@@ -1,9 +1,10 @@
+import {LoadingSpinner} from '../components/LoadingSpinner';
 import {useCallback,useState} from 'react';
 import {readPushEnabledUsers,readPushMetricRecipients} from './data';
 import type {PushEnabledUser,PushMetric,PushMetricRecipient,PushFailureReason} from './push-settings';
 import {pushKinds,pushMatchPhases,pushRecipientStatus,pushFailureSummary,pushEvidenceTime,pushDeliveryMetrics,pushFailureReasons,pushDiagnosticCode} from './push-model';
 import {useResource} from './useResource';
-import {Badge,Empty,Pager,Refresh,SearchField,WorkspaceSkeleton} from './WorkspaceUI';
+import {Badge,Empty,Pager,Refresh,SearchField} from './WorkspaceUI';
 import {TeamMark} from './TeamMark';
 import {fixtureDateLabel} from './fixture-schedule';
 import {PushDeliveryDialog} from './PushDeliveryDialog';
@@ -35,7 +36,7 @@ export function PushMetricPanel({metric,refreshKey}:{metric:PushMetric;refreshKe
  const resource=useResource(loader,true),data=resource.data;
  return <section className="workspace-panel push-metric-panel" aria-label={titles[metric]}>
   <div className="workspace-toolbar"><h2>{titles[metric]} <span className="inline-count" aria-busy={resource.loading}>{data?`${data.total.toLocaleString('ko-KR')}${metric==='enabled'?'명':'건'}`:'—'}</span></h2><div className="workspace-tools">{metric==='failure'?<CustomSelect label="실패·미발송 사유" value={reason} options={[...pushFailureReasons]} onChange={value=>{if(pushFailureReasons.some(option=>option.value===value)){setReason(value as PushFailureReason);setPage(1);}}}/>:null}<SearchField value={query} onChange={value=>{setQuery(value.slice(0,100));setPage(1);}} placeholder="닉네임 · 사용자 ID 검색"/></div><div className="workspace-actions"><Refresh disabled={resource.loading} onClick={resource.reload}/></div></div>
-  {resource.loading&&!data?<WorkspaceSkeleton rowHeight={57} media/>:resource.error?<Empty error={resource.error} retry={resource.reload}/>:data?<div aria-busy={resource.loading}>
+  {resource.loading&&!data?<LoadingSpinner label="푸시 알림 집계 상세 불러오는 중"/>:resource.error?<Empty error={resource.error} retry={resource.reload}/>:data?<div aria-busy={resource.loading}>
    {data.rows.length?data.kind==='enabled'?<EnabledUsersTable rows={data.rows}/>:<DeliveriesTable rows={data.rows} metric={metric as Exclude<PushMetric,'enabled'>} onSelect={setSelected} disabled={resource.loading}/>:<Empty message={query?'검색 결과가 없어요':metric==='failure'&&reason!=='all'?'선택한 사유의 실패 내역이 없어요':metric==='enabled'?'알림을 켠 사용자가 없어요':pushDeliveryMetrics.find(m=>m.key===metric)?.empty??'발송 내역이 없어요'}/>}
    <Pager showTotal={false} disabled={resource.loading} pageSize={10} page={data.page} total={data.total} onChange={setPage}/>
   </div>:null}

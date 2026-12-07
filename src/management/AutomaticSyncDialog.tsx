@@ -1,3 +1,4 @@
+import {LoadingSpinner,SpinnerIcon} from '../components/LoadingSpinner';
 import type {SyncHealth,SyncLight} from './sync-health';
 import {automaticSyncLight,liveLeagueLight} from './sync-health';
 import {leagueLabel} from './model';
@@ -5,7 +6,7 @@ import {syncTask,syncScheduleLabel,type CronJob} from './sync-model';
 import type {ResourceCollectionObservation} from './system-health';
 import {StatusBadge} from './SyncOverview';
 import {Info} from './TeamDetailUI';
-import {Dialog,Empty,Feedback,WorkspaceSkeleton} from './WorkspaceUI';
+import {Dialog,Empty,Feedback} from './WorkspaceUI';
 
 export function AutomaticSyncDialog({jobName,job,loading,error,health,healthError,resourceObservation,onClose,onRetry,canRetry=false,canRepairGoals=false}:{jobName:string;job:CronJob|null;loading:boolean;error:string;health:SyncHealth|null;healthError:string;resourceObservation:ResourceCollectionObservation|null;onClose:()=>void;onRetry:()=>void;canRetry?:boolean;canRepairGoals?:boolean}){
  const [pending,setPending]=useState(false),[message,setMessage]=useState('');
@@ -65,7 +66,7 @@ export function AutomaticSyncDialog({jobName,job,loading,error,health,healthErro
   ['경기 중 조회','약 7초 간격'],
  ]:row?[['조회 주기',syncScheduleLabel(row.schedule)]]:[];
  return <Dialog title={syncTask(jobName).name} className="sync-automatic-dialog" pending={pending} onClose={onClose}>
-  {loading?<WorkspaceSkeleton shape="detail" rows={isLive?4:3}/>:error?<Empty error={error} retry={onRetry}/>:row&&current?<>
+  {loading?<LoadingSpinner label="동기화 작업 정보 불러오는 중"/>:error?<Empty error={error} retry={onRetry}/>:row&&current?<>
    <div className="sync-health-header"><div className="sync-health-summary" role="status"><StatusBadge status={current}/><p>{current.detail}</p></div>
     {leagueStates.length?<div className="sync-league-statuses" role="group" aria-label="리그별 상태">{leagueStates.map(({id,status})=><span key={id} className="sync-league-status"><span>{leagueLabel(id)}</span><StatusBadge status={status}/></span>)}</div>:null}
    </div>
@@ -80,17 +81,16 @@ export function AutomaticSyncDialog({jobName,job,loading,error,health,healthErro
      <ul><li>12월 2일 19:00 대구 FC–화성 FC</li><li>12월 2일 19:00 서울 이랜드–부산 아이파크</li><li>12월 5일 16:30 서울 이랜드–대구 FC</li></ul>
     </>:null}
     {goalRepair==='complete'?<p role="status">3경기의 득점 기록 6건이 저장됐어요</p>:<div className="dialog-actions">
-     <button type="button" className="primary-button" disabled={pending||goalRepair==='ready'&&!goalScopeAvailable} aria-busy={pending} onClick={()=>void requestGoalRepair(goalRepair==='ready')}>
-      {goalRepair==='ready'?'3경기 득점 기록 보완':goalRepair==='unknown'?'보완 상태 조회':'득점 기록 보완 범위 확인'}
+     <button type="button" className="primary-button" disabled={pending||goalRepair==='ready'&&!goalScopeAvailable} aria-busy={pending} aria-label={pending?'득점 기록 확인 중':undefined} onClick={()=>void requestGoalRepair(goalRepair==='ready')}>
+      {pending?<SpinnerIcon size={18}/>:goalRepair==='ready'?'3경기 득점 기록 보완':goalRepair==='unknown'?'보완 상태 조회':'득점 기록 보완 범위 확인'}
      </button>
     </div>}
    </section>:null}
-   {canRetry&&isPostMatch&&current.tone==='red'&&!healthError&&!showGoalRepair?<div className="dialog-actions"><button type="button" className="primary-button" disabled={pending} aria-busy={pending} aria-label={pending?'재시도 요청 중':'재시도'} onClick={()=>void retry()}>{pending?<LoaderCircle className="login-spinner" size={18} aria-hidden="true"/>:'재시도'}</button></div>:null}
+   {canRetry&&isPostMatch&&current.tone==='red'&&!healthError&&!showGoalRepair?<div className="dialog-actions"><button type="button" className="primary-button" disabled={pending} aria-busy={pending} aria-label={pending?'재시도 요청 중':'재시도'} onClick={()=>void retry()}>{pending?<SpinnerIcon size={18}/>:'재시도'}</button></div>:null}
    <Feedback message={message}/>
   </>:<Empty message="자동 동기화 작업을 찾을 수 없어요"/>}
  </Dialog>;
 }
 import {useRef,useState} from 'react';
-import {LoaderCircle} from 'lucide-react';
 import {adminApiUrl} from '../auth/api';
 import {authClient,authEnvironment} from '../auth/client';

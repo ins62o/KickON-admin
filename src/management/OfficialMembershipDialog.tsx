@@ -1,5 +1,6 @@
 import {useCallback,useState} from 'react';
 import {authClient} from '../auth/client';
+import {SpinnerIcon} from '../components/LoadingSpinner';
 import {Toast} from '../components/Toast';
 import {SEASON} from './model';
 import {applyOfficialMemberships,parseOfficialMemberships} from './official-memberships';
@@ -51,7 +52,7 @@ export function OfficialMembershipDialog({teamName,onClose,onSaved}:{teamName:(i
       {error?<Toast key={error} message={error} onDismiss={clearError}/>:null}
       <div className="dialog-actions">
         {bundle?<><button type="button" className="secondary-button" disabled={pending} onClick={()=>{setBundle(null);setError('');}}>자료 수정</button>
-          <button type="button" className="primary-button" disabled={pending} onClick={()=>void save()}>{pending?'반영 중':`${bundle.players.length}명 소속 반영`}</button></>:
+          <button type="button" className="primary-button" disabled={pending} aria-busy={pending} aria-label={pending?'반영 중':undefined} onClick={()=>void save()}>{pending?<SpinnerIcon size={18}/>:`${bundle.players.length}명 소속 반영`}</button></>:
           <button type="button" className="primary-button" disabled={!input.trim()} onClick={review}>변경 내용 확인</button>}
       </div>
     </div>

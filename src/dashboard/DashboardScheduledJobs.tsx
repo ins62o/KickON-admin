@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {DashboardJobsSkeleton} from './DashboardSkeleton';
+import {DashboardJobsLoading} from './DashboardLoading';
 import {AutomaticSyncDialog} from '../management/AutomaticSyncDialog';
 import {automaticSyncLight} from '../management/sync-health';
 import {automaticSyncJobs,syncScheduleLabel,syncTask,type CronJob} from '../management/sync-model';
@@ -33,7 +33,7 @@ export function DashboardScheduledJobs(){
   return()=>{disposed=true;};
  },[data,error]);
 
- if(!data&&!error)return <DashboardJobsSkeleton/>;
+ if(!data&&!error)return <DashboardJobsLoading/>;
 
  const counts={error:0,attention:0};
  const overviewJobs=(data?.jobs??[]).filter(job=>job.active||job.job_name!=='kickon-native-watchdog-v1');
@@ -47,9 +47,9 @@ export function DashboardScheduledJobs(){
  return <section id="sync" className="dashboard-panel sync-panel" aria-labelledby="sync-heading">
   <div className="panel-heading">
    <h2 id="sync-heading">예약 작업</h2>
-   {!error&&jobs.length>0?<div className="dashboard-cron-summary" role="group" aria-label="예약 작업 요약">
-    <span data-tone={counts.error>0?'red':undefined}>경고 {counts.error}개</span>
-    <span data-tone={counts.attention>0?'orange':undefined}>주의 {counts.attention}개</span>
+   {!error&&(counts.error>0||counts.attention>0)?<div className="dashboard-cron-summary" role="group" aria-label="예약 작업 요약">
+    {counts.error>0?<span data-tone="red">경고 {counts.error}개</span>:null}
+    {counts.attention>0?<span data-tone="orange">주의 {counts.attention}개</span>:null}
    </div>:null}
   </div>
   {error?<Empty error={error} retry={health.reload}/>:jobs.length===0?<Empty message="등록된 예약 작업이 없어요"/>:null}

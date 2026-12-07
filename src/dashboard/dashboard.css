@@ -49,6 +49,7 @@
 .dashboard-main { display:flex; flex-direction:column; width:100%; min-height:calc(100dvh - 122px); padding:var(--space-6); }
 .console-content { flex:1; min-width:0; }
 .dashboard-title-row { display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); margin-bottom:var(--space-5); }
+.dashboard-loading-title { min-height:44px; }
 .dashboard-title-row h1 { margin:0; color:var(--admin-ink); font-size:var(--admin-title); font-weight:750; line-height:1.35; letter-spacing:-1px; }
 .overview-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0; padding:var(--space-1); margin-bottom:var(--space-5); background:var(--admin-surface); border-radius:var(--admin-radius); }
 .overview-metric { position:relative; min-width:0; min-height:116px; padding:var(--space-4); border:0; border-radius:var(--admin-control-radius); background:var(--admin-surface); }
@@ -61,7 +62,6 @@
 .metric-icon svg { width:16px; height:16px; }
 .metric-value { display:flex; align-items:baseline; gap:var(--space-2); font-size:30px; font-weight:700; letter-spacing:-1px; line-height:1.2; font-variant-numeric:tabular-nums; }
 .metric-unit { color:var(--admin-quiet); font-size:14px; font-weight:400; letter-spacing:0; }
-.metric-skeleton { width:58%; height:36px; border-radius:var(--radius-xs); background:var(--admin-inset); }
 .dashboard-charts { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(280px,1fr); gap:var(--space-4); margin-bottom:var(--space-5); }
 .dashboard-panel { min-width:0; padding:var(--space-5); border:0; border-radius:var(--admin-radius); background:var(--admin-surface); scroll-margin-top:108px; }
 .panel-heading { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3); min-height:44px; margin-bottom:var(--space-4); }
@@ -121,23 +121,6 @@
 .sync-timestamp { display:inline-flex; align-items:baseline; gap:var(--space-1); }
 .sync-timestamp strong { color:var(--admin-ink); font-weight:500; }
 .sync-empty { padding:48px var(--space-5); color:var(--admin-muted); text-align:center; font-size:14px; }
-.skeleton-line,.metric-skeleton { background:var(--admin-inset); border-radius:var(--radius-xs); animation:dashboard-pulse 1.6s ease-in-out infinite; }
-.dashboard-body-skeleton .skeleton-line,:is(.provider-panel,.sync-panel) .skeleton-line { display:block; }
-.dashboard-refresh-placeholder { width:44px; height:44px; border-radius:var(--admin-control-radius); }
-.dashboard-metric-label { width:42%; height:16px; }
-.dashboard-period-placeholder { width:120px; height:44px; border-radius:var(--radius-select); }
-.dashboard-reading-caption { width:64px; height:18px; }
-.dashboard-chart-tick { width:24px; height:12px; }
-.dashboard-chart-plot { height:calc(100% - 28px); background:var(--admin-subtle); }
-.dashboard-gauge-reading { position:absolute; inset-inline:0; bottom:18px; width:64px; height:28px; margin-inline:auto; }
-.dashboard-gauge-caption { width:88px; height:18px; margin-inline:auto; }
-.dashboard-gauge-total { width:48px; height:32px; }
-.dashboard-jobs-summary-placeholder { width:120px; height:14px; }
-.dashboard-job-name-placeholder { width:min(112px, 100%); height:14px; }
-.dashboard-job-schedule-placeholder { width:min(64px, 100%); height:12px; margin-top:4px; }
-.dashboard-job-time-placeholder { width:80px; height:12px; }
-.dashboard-job-state-placeholder { width:52px; height:20px; }
-@keyframes dashboard-pulse { 50% { opacity:.5; } }
 .dashboard-screen :is(button,a):focus-visible { outline-color:var(--admin-focus); }
 @media(max-width:1100px) {
   .dashboard-header-inner { gap:var(--space-5); padding-inline:var(--space-5); }
@@ -169,7 +152,6 @@
 }
 @media(max-width:560px) {
   .dashboard-cron-job { gap:var(--space-2); padding-inline:var(--space-3); }
-  .dashboard-job-time-placeholder { width:48px; }
   .sync-timestamp { flex-direction:column; align-items:flex-start; gap:2px; }
 }
 @media(max-width:380px) {
@@ -181,5 +163,4 @@
 }
 @media(prefers-reduced-motion:reduce) {
   .dashboard-header nav::before,.account-popover,.quota-fill,.overview-metric-link { transition:none; }
-  .dashboard-screen .skeleton-line,.metric-skeleton { animation:none; }
 }

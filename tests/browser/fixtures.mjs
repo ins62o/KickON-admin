@@ -131,21 +131,22 @@ export function monitoringFixture(scenario,range='1h'){
     current:{observedAt:fixtureDate,status:'unreachable',cpu:null,memory:null,disk:null,connections:null,databaseBytes:null,storageBytes:null,bootAt:null},
     history:[],events:[],range,collectionSource:'cloud',historyError:null,collectedSince:fixtureDate,lastSuccessAt:null,dashboardUrl:'https://example.test/qa-metrics',storagePlan:null,
   };
-  const observedAt=new Date().toISOString();
+  const now=Date.now();
+  const observedAt=new Date(now).toISOString();
   const current={observedAt,status:'healthy',cpu:24,memory:{used:1073741824,total:2147483648,rate:50},disk:{used:2147483648,total:8589934592,rate:25},connections:{used:12,total:60,rate:20},databaseBytes:536870912,storageBytes:42939158,bootAt:'2026-10-18T00:00:00Z'};
-  const history=scenario==='gaps'?[-120,-45,-44,-43,-20,0].map((minute,index)=>({...current,observedAt:new Date(Date.now()+minute*60000).toISOString(),cpu:index===1?0:index===2?null:18,memory:index===3?null:current.memory})):Array.from({length:scenario==='outage'?12:6},(_,index)=>({...current,observedAt:new Date(Date.now()-((scenario==='outage'?11:5)-index)*60000).toISOString(),cpu:scenario==='outage'&&index>=3&&index<=5?null:18+index*1.2,memory:scenario==='outage'&&index>=3&&index<=5?null:current.memory}));
+  const history=scenario==='gaps'?[-120,-45,-44,-43,-20,0].map((minute,index)=>({...current,observedAt:new Date(now+minute*60000).toISOString(),cpu:index===1?0:index===2?null:18,memory:index===3?null:current.memory})):Array.from({length:scenario==='outage'?12:6},(_,index)=>({...current,observedAt:new Date(now-((scenario==='outage'?11:5)-index)*60000).toISOString(),cpu:scenario==='outage'&&index>=3&&index<=5?null:18+index*1.2,memory:scenario==='outage'&&index>=3&&index<=5?null:current.memory}));
   if(scenario==='averages'){
     for(const [index,sample] of history.entries())sample.memory={used:(30+index*10)/100*current.memory.total,total:current.memory.total,rate:30+index*10};
     current.memory=history.at(-1).memory;
   }
   if(scenario==='periods'){
     const minutes=range==='7d'?10080:range==='24h'?1440:range==='6h'?360:60;
-    history.splice(0,history.length,...Array.from({length:minutes+61},(_,index)=>{const offset=index-minutes-60,missing=offset>=-35&&offset<=-30;return {...current,observedAt:new Date(Date.now()+offset*60000).toISOString(),cpu:missing?null:15+Math.sin(index/20)*10,memory:missing?null:{...current.memory,rate:50+Math.cos(index/30)*10}};}));
+    history.splice(0,history.length,...Array.from({length:minutes+61},(_,index)=>{const offset=index-minutes-60,missing=offset>=-35&&offset<=-30;return {...current,observedAt:new Date(now+offset*60000).toISOString(),cpu:missing?null:15+Math.sin(index/20)*10,memory:missing?null:{...current.memory,rate:50+Math.cos(index/30)*10}};}));
   }
   if(scenario==='capacity-missing'){current.storageBytes=null;current.databaseBytes=null;}
   if(scenario==='capacity-zero')current.storageBytes=0;
   if(scenario==='capacity-over')current.storageBytes=110e9;
-  if(scenario==='capacity-stale')current.observedAt=new Date(Date.now()-180000).toISOString();
+  if(scenario==='capacity-stale')current.observedAt=new Date(now-180000).toISOString();
   const storagePlan=['billing','capacity-missing','capacity-zero','capacity-stale','capacity-over'].includes(scenario)?{plan:'Pro',source:'https://example.test/qa-billing',databaseIncludedBytes:8e9,storageIncludedBytes:100e9}:null;
   return {current,history,range,collectionSource:scenario==='storage-error'?'local':'cloud',historyError:scenario==='storage-error'?'이력을 저장하지 못했어요 서버 재시작 시 현재 기록이 유지되지 않을 수 있어요':null,events:scenario==='billing'?[]:[{at:observedAt,kind:'started',status:'healthy'}],collectedSince:observedAt,lastSuccessAt:observedAt,dashboardUrl:'https://example.test/qa-metrics',storagePlan};
 }

@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
-import { Eye, EyeOff, LoaderCircle, LockKeyhole, Mail } from "lucide-react";
+import { Eye, EyeOff, LockKeyhole, Mail } from "lucide-react";
+import { SpinnerIcon } from "./LoadingSpinner";
 import { ThemeToggle } from "./ThemeToggle";
 import { Toast } from "./Toast";
 
@@ -55,7 +56,7 @@ export function LoginPage({ checking, pending, error, signIn }: {
             setPassword(value);
             if (fieldErrors.password && value) setFieldErrors(current => ({ ...current, password: "" }));
           }} required disabled={disabled} aria-invalid={Boolean(fieldErrors.password)} /><button className="password-toggle" type="button" aria-label={showPassword ? "비밀번호 숨기기" : "비밀번호 보기"} aria-pressed={showPassword} onClick={() => setShowPassword(value => !value)}>{showPassword ? <EyeOff size={18} strokeWidth={1.5} aria-hidden="true" /> : <Eye size={18} strokeWidth={1.5} aria-hidden="true" />}</button></div>
-          <button className="primary-button login-submit" type="submit" disabled={disabled} aria-busy={disabled} aria-label={checking ? "로그인 상태 확인 중" : pending ? "로그인 중" : "로그인"}>{disabled ? <LoaderCircle size={18} className="login-spinner" aria-hidden="true" /> : "로그인"}</button>
+          <button className="primary-button login-submit" type="submit" disabled={disabled} aria-busy={disabled} aria-label={checking ? "로그인 상태 확인 중" : pending ? "로그인 중" : "로그인"}>{disabled ? <SpinnerIcon/> : "로그인"}</button>
           <p className="login-permission-note"><LockKeyhole size={12} aria-hidden="true" />승인된 관리자 계정만 접속할 수 있어요</p>
         </form>
         <footer className="login-footer"><span>© {new Date().getFullYear()} KICKON</span></footer>

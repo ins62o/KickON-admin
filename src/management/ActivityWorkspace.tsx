@@ -1,11 +1,12 @@
 import {AttendanceDetailDialog} from "./AttendanceDetailDialog";
 import {TeamMark} from "./TeamMark";
 import {useCallback,useState} from "react";
+import {LoadingSpinner} from "../components/LoadingSpinner";
 import type {ActivityKind,ActivityRow} from "./activity-list";
 import {readAllActivity} from "./data";
 import {dateLabel} from "./model";
 import {useResource} from "./useResource";
-import {Badge,Dialog,Empty,NumberedPager,SearchField,WorkspaceSkeleton} from "./WorkspaceUI";
+import {Badge,Dialog,Empty,NumberedPager,SearchField} from "./WorkspaceUI";
 const results={WIN:"승리",DRAW:"무승부",LOSS:"패배",PENDING:"예정",UNKNOWN:"미확인"};
 const visibility:Record<string,string>={VISIBLE:"게시 중",HIDDEN:"숨김",DELETED:"삭제"};
 export function ActivityWorkspace({kind}:{kind:ActivityKind}){
@@ -14,7 +15,7 @@ export function ActivityWorkspace({kind}:{kind:ActivityKind}){
   const activity=useResource(load),community=kind==="community";
   return <section className="workspace-panel activity-workspace">
     <div className="workspace-toolbar"><h2>{community?"커뮤니티":"직관 인증"} <span className="inline-count">{activity.data?`${activity.data.total.toLocaleString("ko-KR")}건`:""}</span></h2><div className="workspace-tools"><SearchField value={query} onChange={value=>{setQuery(value);setPage(1);}} placeholder={community?"제목 · 내용 · 작성자 검색":"사용자 · 구단 · 경기장 검색"}/></div></div>
-    {activity.loading?community?<WorkspaceSkeleton rowHeight={64}/>:<div className="attendance-table-skeleton"><WorkspaceSkeleton rowHeight={73} mobileColumns={4} media/></div>:activity.error?<Empty error={activity.error} retry={activity.reload}/>:<>
+    {activity.loading?<LoadingSpinner label={community?"커뮤니티 불러오는 중":"직관 인증 목록 불러오는 중"}/>:activity.error?<Empty error={activity.error} retry={activity.reload}/>:<>
       <div className="workspace-table-wrap">
         <table className={`workspace-table activity-table ${community?"community-table":"attendance-table"}`}>
           <thead><tr>

@@ -1,11 +1,12 @@
 import {TeamMark} from "./TeamMark";
 import {useCallback,useState} from "react";
 import {UserRound} from "lucide-react";
+import {LoadingSpinner} from "../components/LoadingSpinner";
 import {memberAccountState,dateLabel,leagueLabel,type Member,type Team} from "./model";
 import {readUserHistory} from "./data";
 import type {MemberHistoryKind} from "./member-history";
 import {useResource} from "./useResource";
-import {Badge,Dialog,Empty,Pager,Stat,WorkspaceSkeleton,WorkspaceTabs} from "./WorkspaceUI";
+import {Badge,Dialog,Empty,Pager,Stat,WorkspaceTabs} from "./WorkspaceUI";
 export function MemberStatus({status}:{status:string}){
   const state=memberAccountState(status);
   const tone={active:"normal",suspended:"error",unknown:"unknown"}[state];
@@ -19,10 +20,7 @@ function MemberHistoryPanel({userId,kind,active}:{userId:string;kind:MemberHisto
   const load=useCallback(()=>readUserHistory(userId,kind,page),[userId,kind,page]);
   const history=useResource(load),summary=history.data?.attendanceSummary;
   return <div className="member-history-panel" hidden={!active} aria-label={labels[kind]} aria-busy={history.loading}>
-    {history.loading?<>
-      {kind==="attendances"?<div className="member-attendance-summary member-attendance-loading" aria-hidden="true"><div><span>직관 승률</span><span className="skeleton-line skeleton-detail-label"/></div><span className="skeleton-line skeleton-detail-label"/></div>:null}
-      <WorkspaceSkeleton shape="list" rows={4} rowHeight={84}/>
-    </>:history.error?<Empty error={history.error} retry={history.reload}/>:<>
+    {history.loading?<LoadingSpinner label={`${labels[kind]} 불러오는 중`}/>:history.error?<Empty error={history.error} retry={history.reload}/>:<>
       {summary?<div className="member-attendance-summary"><div><span>직관 승률</span><strong>{summary.winRate===null?"—":`${summary.winRate.toLocaleString("ko-KR",{maximumFractionDigits:1})}%`}</strong></div><span>{summary.wins}승 {summary.draws}무 {summary.losses}패</span></div>:null}
       {!history.data?.rows.length?<Empty message={`${labels[kind]} 내역이 없어요`}/>:<div className="member-history-list">{history.data.rows.map(row=>kind==="attendances"?<article className="member-history-item member-attendance-item" key={row.id}><div className="member-attendance-info"><strong>{row.title}</strong><div className="member-history-meta"><span>{row.context}</span><time dateTime={row.createdAt}>{dateLabel(row.createdAt,true)}</time></div></div><span className="attendance-result" data-result={row.result??"UNKNOWN"} aria-label={`직관 결과: ${resultLabels[row.result??"UNKNOWN"]}`}>{resultLabels[row.result??"UNKNOWN"]}</span></article>:<details className="member-history-item" key={row.id}><summary><strong>{row.title}</strong><span className="member-history-meta"><span>{row.context}</span><time dateTime={row.createdAt}>{dateLabel(row.createdAt,true)}</time>{row.status?<Badge>{visibility[row.status]??"미확인"}</Badge>:null}</span></summary><p>{row.content||"본문이 없어요"}</p></details>)}</div>}
       {history.data?.total?<Pager page={page} total={history.data.total} onChange={setPage}/>:null}
