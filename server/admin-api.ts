@@ -84,7 +84,7 @@ export function createAdminMiddleware(targets:ServerTargets,monitor:Pick<ReturnT
   const rates=new Map<string,{count:number;until:number}>();
   return async(req:IncomingMessage,res:ServerResponse,next:()=>void)=>{
     const path=req.url?.split("?")[0];
-    if(!["/api/admin/environment","/api/admin/sync","/api/admin/sync-retry","/api/admin/provider-usage","/api/admin/system-metrics","/api/admin/project-restart"].includes(path??""))return next();
+    if(!["/api/admin/environment","/api/admin/sync","/api/admin/sync-retry","/api/admin/sync-goal-repair","/api/admin/provider-usage","/api/admin/system-metrics","/api/admin/project-restart"].includes(path??""))return next();
     const send=(status:number,data:unknown)=>{res.writeHead(status,{"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});res.end(JSON.stringify(data));};
     if(req.method!=="POST")return send(405,{error:"지원하지 않는 요청이에요"});
     const origin=req.headers.origin;
@@ -102,6 +102,27 @@ export function createAdminMiddleware(targets:ServerTargets,monitor:Pick<ReturnT
       const rate=rates.get(rateKey);if(rate&&rate.until>Date.now()&&rate.count>=20)return send(429,{error:"잠시 후 다시 시도해 주세요"});
       rates.set(rateKey,rate&&rate.until>Date.now()?{...rate,count:rate.count+1}:{count:1,until:Date.now()+60000});
       const client=createClient(source.url,source.secret,options);
+      if(path==='/api/admin/sync-goal-repair'){
+        const verified=await client.auth.getUser(token);
+        if(verified.error||!verified.data.user)return send(401,{error:'로그인 상태를 다시 확인해 주세요'});
+        const admin=await membership(client,verified.data.user.id);
+        if(admin.role!=='admin'&&admin.role!=='super_admin')return send(403,{error:'득점 기록을 보완할 권한이 없어요'});
+        const {requestId,confirmed}=body;
+        if(body.environment!=='production'||projectRef(source.url)!=='smihjaucucffmsbktnmp'||typeof confirmed!=='boolean'
+          ||typeof requestId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)
+          ||Object.keys(body).some(key=>!['environment','requestId','confirmed'].includes(key))){
+          return send(400,{error:'운영 득점 기록 보완 요청을 확인해 주세요'});
+        }
+        const {data,error}=await client.rpc('admin_restore_verified_kleague2_playoff_goals',{
+          p_actor:verified.data.user.id,p_request_id:requestId,p_confirmed:confirmed,
+        });
+        if(error?.code==='P0001')return send(409,{error:'경기 기록이나 복구 조건이 달라졌어요 현재 상태를 확인해 주세요'});
+        const allowed=confirmed?['repaired','already_repaired']:['ready','already_repaired'];
+        if(error||!data||!allowed.includes(data.status)||data.fixtureCount!==3||data.goalCount!==6){
+          return send(503,{error:'득점 기록 보완 결과를 확인할 수 없어요 현재 상태를 다시 조회해 주세요'});
+        }
+        return send(200,{status:data.status,fixtureCount:data.fixtureCount,goalCount:data.goalCount});
+      }
       if(path==='/api/admin/sync-retry'){
         const verified=await client.auth.getUser(token);
         if(verified.error||!verified.data.user)return send(401,{error:'로그인 상태를 다시 확인해 주세요'});
