@@ -1,20 +1,14 @@
 import {useEffect,useState} from 'react';
-import {CircleCheck,CirclePause,CircleX,TriangleAlert} from 'lucide-react';
+import {DashboardJobsSkeleton} from './DashboardSkeleton';
 import {AutomaticSyncDialog} from '../management/AutomaticSyncDialog';
 import {automaticSyncLight} from '../management/sync-health';
 import {automaticSyncJobs,syncScheduleLabel,syncTask,type CronJob} from '../management/sync-model';
 import type {ResourceCollectionObservation} from '../management/system-health';
 import {cloudResourceObservation,readSystemMonitoring} from '../management/system-monitoring';
 import {useSyncHealth} from '../management/useSyncHealth';
-import {Badge,Empty,WorkspaceSkeleton} from '../management/WorkspaceUI';
+import {Badge,Empty} from '../management/WorkspaceUI';
 
-const summaryGroups={
- error:{label:'오류',tone:'red',icon:CircleX},
- attention:{label:'확인 필요',tone:'orange',icon:TriangleAlert},
- healthy:{label:'정상',tone:'green',icon:CircleCheck},
- disabled:{label:'중단',tone:'neutral',icon:CirclePause},
-};
-const groupOrder=['error','attention','healthy','disabled'] as const;
+const groupOrder=['error','attention','disabled','healthy'] as const;
 const timeFormat=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 
 function ScheduledTime({value}:{value:string|null}){
@@ -39,26 +33,26 @@ export function DashboardScheduledJobs(){
   return()=>{disposed=true;};
  },[data,error]);
 
- const counts={error:0,attention:0,healthy:0,disabled:0};
+ if(!data&&!error)return <DashboardJobsSkeleton/>;
+
+ const counts={error:0,attention:0};
  const overviewJobs=(data?.jobs??[]).filter(job=>job.active||job.job_name!=='kickon-native-watchdog-v1');
  const jobs=automaticSyncJobs(overviewJobs).map(job=>{
   const status=automaticSyncLight(job,data,error,observation);
   const group=!job.active?'disabled':status.tone==='red'?'error':status.tone==='green'?'healthy':'attention';
-  counts[group]++;
+  if(group==='error'||group==='attention')counts[group]++;
   return {job,status,order:groupOrder.indexOf(group)};
  }).sort((a,b)=>a.order-b.order);
 
  return <section id="sync" className="dashboard-panel sync-panel" aria-labelledby="sync-heading">
-  <div className="panel-heading"><h2 id="sync-heading">예약 작업</h2></div>
-  {!error&&jobs.length>0?<ul className="dashboard-cron-summary" role="list" aria-label="예약 작업 요약">
-   {groupOrder.map(group=>{
-    const {label,tone,icon:Icon}=summaryGroups[group];
-    return <li key={group} data-tone={counts[group]>0?tone:'neutral'}>
-     <Icon size={18} aria-hidden="true"/><span>{label}</span>{' '}<strong>{counts[group]}개</strong>
-    </li>;
-   })}
-  </ul>:null}
-  {error?<Empty error={error} retry={health.reload}/>:!data?<WorkspaceSkeleton rowHeight={48}/>:jobs.length===0?<Empty message="등록된 예약 작업이 없어요"/>:null}
+  <div className="panel-heading">
+   <h2 id="sync-heading">예약 작업</h2>
+   {!error&&jobs.length>0?<div className="dashboard-cron-summary" role="group" aria-label="예약 작업 요약">
+    <span data-tone={counts.error>0?'red':undefined}>경고 {counts.error}개</span>
+    <span data-tone={counts.attention>0?'orange':undefined}>주의 {counts.attention}개</span>
+   </div>:null}
+  </div>
+  {error?<Empty error={error} retry={health.reload}/>:jobs.length===0?<Empty message="등록된 예약 작업이 없어요"/>:null}
   {jobs.length>0?<ul className="dashboard-cron-jobs" role="list" aria-label="예약 작업 목록">
    {jobs.map(({job,status})=>{
     const name=syncTask(job.job_name).name,schedule=syncScheduleLabel(job.schedule);

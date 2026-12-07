@@ -6,7 +6,7 @@ import {dateLabel,type Team} from "./model";
 import {TeamMark} from "./TeamMark";
 import {reportReasons,reportTargets,reportStatuses,type ReportDetail} from "./report-detail";
 import {useResource} from "./useResource";
-import {Badge,Empty,WorkspaceSkeleton} from "./WorkspaceUI";
+import {Badge,Empty} from "./WorkspaceUI";
 type Actions={writable:boolean;pending:boolean;onSubmit:(event:FormEvent<HTMLFormElement>)=>void};
 function ReportContent({report,teams,writable,pending,onSubmit}:{report:ReportDetail;teams:Team[]}&Actions){
   const [status,setStatus]=useState<string>(report.status);
@@ -30,7 +30,18 @@ function ReportContent({report,teams,writable,pending,onSubmit}:{report:ReportDe
 export function ReportDetails({reportId,teams,...actions}:{reportId:string;teams:Team[]}&Actions){
   const load=useCallback(()=>readReport(reportId),[reportId]);
   const report=useResource(load);
-  if(report.loading)return <WorkspaceSkeleton shape="detail"/>;
+  if(report.loading)return <div className="report-detail-skeleton workspace-skeleton" role="status" aria-busy="true" aria-label="불러오는 중">
+    <div className="inbox-detail" aria-hidden="true">
+      <span className="skeleton-line skeleton-detail-label"/>
+      <div className="workspace-details report-details">{Array.from({length:4},(_,index)=><div key={index}><span className="skeleton-line skeleton-detail-label"/><span className="skeleton-line skeleton-detail-value"/></div>)}</div>
+      <p><span className="skeleton-line skeleton-detail-value"/></p>
+    </div>
+    {actions.writable?<div className="workspace-form report-form" aria-hidden="true">
+      <div className="workspace-form-field"><span>처리 상태</span><span className="skeleton-line skeleton-field"/></div>
+      <div className="workspace-form-field"><span>처리 사유</span><span className="skeleton-line skeleton-field report-note-placeholder"/></div>
+      <div className="dialog-actions"><span className="skeleton-line skeleton-field report-submit-placeholder"/></div>
+    </div>:null}
+  </div>;
   if(report.error||!report.data)return <Empty error={report.error||"신고 정보를 찾을 수 없어요"} retry={report.reload}/>;
   return <ReportContent key={report.data.id} report={report.data} teams={teams} {...actions}/>;
 }

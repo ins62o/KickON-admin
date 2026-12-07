@@ -81,10 +81,11 @@ export function SystemWorkspace({active,revision,refresh,onCollectionObservation
  const stale=Boolean(error)||(current?now-Date.parse(current.observedAt)>resourceSampleStaleMs:false);
  const status=stale?'unreachable':current?.status??'unknown';
  const storagePlan=data?.storagePlan;
- return <div className="system-workspace"><div className="workspace-toolbar standalone system-heading"><div className="system-heading-title"><h2>서버 모니터링</h2><Badge tone={tone(status)}>{refreshing&&!data?'연결 확인 중':statuses[status]}</Badge></div><div className="workspace-actions"><DatabaseRestartControl capability={data?.restart} now={now} onRequested={refresh} onMessage={setActionMessage}/><Refresh disabled={refreshing} onClick={refresh}/></div></div>
+ const initialLoading=!data&&!error;
+ return <div className="system-workspace"><div className="workspace-toolbar standalone system-heading"><div className="system-heading-title"><h2>서버 모니터링</h2><Badge tone={tone(status)}>{initialLoading?'연결 확인 중':statuses[status]}</Badge></div><div className="workspace-actions"><DatabaseRestartControl capability={data?.restart} now={now} onRequested={refresh} onMessage={setActionMessage}/><Refresh disabled={initialLoading||refreshing} onClick={refresh}/></div></div>
   {error&&(!data||data.range===range)?<Empty error={error} retry={refresh}/>:null}
   {active&&(actionMessage||data?.historyError)?<Toast key={actionMessage||data?.historyError} message={actionMessage||data!.historyError!} onDismiss={actionMessage?clearActionMessage:undefined}/>:null}
-  {!data&&!error?<WorkspaceSkeleton shape="monitor"/>:data?<>
+  {initialLoading?<WorkspaceSkeleton shape="monitor"/>:data?<>
    <div className="system-resources" aria-label="Supabase 데이터베이스 서버 자원"><ResourceCard label="CPU" value={stale?null:current?.cpu??null} note={current?.cpuIssue?cpuIssues[current.cpuIssue]:'최근 5분 평균'}/><ResourceCard label="메모리" value={stale?null:current?.memory?.rate??null} usage={stale?null:current?.memory}/><ResourceCard label="DB 디스크" value={stale?null:current?.disk?.rate??null} usage={stale?null:current?.disk}/><ResourceCard label="DB 연결" value={stale?null:current?.connections?.rate??null} usage={stale?null:current?.connections}/></div>
    <div className="system-chart-link"><a className="quiet-button" href={data.dashboardUrl} target="_blank" rel="noreferrer">Supabase 지표 보기</a></div>
    <ResourceChart history={data.range===range?data.history:[]} range={range} onRangeChange={setRange} loading={data.range!==range&&!error} error={data.range!==range?error:''} retry={refresh}/>

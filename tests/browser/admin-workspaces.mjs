@@ -243,7 +243,8 @@ async function auditDropdowns(page,scope){
   await ready(page);assert.deepEqual(await page.locator('.metric-heading h2').allTextContents(),['전체 사용자','커뮤니티','직관 인증','1:1 문의']);assert.equal(await page.locator('.metric-value .visually-hidden').allTextContents().then(v=>v.join(',')),'20,123,42,2');
   const period=page.getByRole('combobox',{name:'이용 추이 기간: 최근 7일',exact:true});await period.focus();await page.keyboard.press('ArrowDown');await page.keyboard.press('End');await page.keyboard.press('Enter');assert.equal(await page.getByRole('combobox',{name:'이용 추이 기간: 최근 30일',exact:true}).count(),1);assert.equal(await page.locator('.line-day').count(),30);
   const sync=page.locator('.sync-panel');
-  await sync.getByRole('heading',{name:'예약 작업',exact:true}).waitFor();
+  const heading=sync.getByRole('heading',{name:'예약 작업',exact:true});
+  await heading.waitFor();
   await sync.getByText('수집 오류',{exact:true}).waitFor();
   assert.equal(await sync.getByRole('searchbox').count(),0);assert.equal(await sync.getByRole('combobox').count(),0);
   const list=sync.getByRole('list',{name:'예약 작업 목록',exact:true});
@@ -251,11 +252,16 @@ async function auditDropdowns(page,scope){
   assert.equal(await rows.count(),7);
   const statuses=(await rows.locator('.dashboard-cron-status').allTextContents()).map(value=>value.replace('현재 상태','').trim());
   assert.deepEqual(new Set(statuses.slice(0,2)),new Set(['실행 지연','수집 오류']));
-  assert.deepEqual(statuses.slice(2),['확인 불가','예약 정상','예약 정상','예약 정상','중단됨']);
-  const summary=sync.getByRole('list',{name:'예약 작업 요약',exact:true});
-  const totals=summary.getByRole('listitem');
-  assert.deepEqual((await totals.allTextContents()).map(value=>value.replace(/\s+/g,'')),['오류2개','확인필요1개','정상3개','중단1개']);
-  assert.equal(await totals.locator('svg[aria-hidden="true"]').count(),4);
+  assert.deepEqual(statuses.slice(2),['확인 불가','중단됨','예약 정상','예약 정상','예약 정상']);
+  const summary=sync.getByRole('group',{name:'예약 작업 요약',exact:true});
+  const totals=summary.locator(':scope > *');
+  assert.deepEqual((await totals.allTextContents()).map(value=>value.replace(/\s+/g,' ').trim()),['경고 2개','주의 1개']);
+  assert.deepEqual(await totals.evaluateAll(nodes=>nodes.map(node=>node.tagName)),['SPAN','SPAN']);
+  assert.equal(await summary.locator('svg').count(),0);
+  assert.ok(await summary.evaluate(el=>[el,...el.children].every(node=>{
+   const css=getComputedStyle(node);
+   return css.backgroundColor==='rgba(0, 0, 0, 0)'&&css.backgroundImage==='none';
+  })), 'summary renders without background tiles');
   const squadRows=rows.filter({has:page.getByRole('button',{name:'구단 선수단 예약 작업 정보',exact:true})});
   assert.equal(await squadRows.count(),2);
   assert.deepEqual(new Set((await squadRows.locator('.dashboard-cron-schedule').allTextContents()).map(value=>value.replace('예약 주기','').trim())),new Set(['매분','매일 04시 10분']));
@@ -269,8 +275,13 @@ async function auditDropdowns(page,scope){
   }
   for(const width of [1440,390,320]){
    await page.setViewportSize({width,height:1000});
-   const summaryRows=await totals.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().top));
-   assert.equal(new Set(summaryRows).size,width===1440?1:2);
+   const [titleBox,summaryBox,headerBox]=await Promise.all([heading.boundingBox(),summary.boundingBox(),sync.locator('.panel-heading').boundingBox()]);
+   assert.ok(titleBox&&summaryBox&&headerBox,`heading and summary are visible at ${width}px`);
+   const summaryCenter=summaryBox.y+summaryBox.height/2;
+   assert.ok(summaryBox.x>=titleBox.x+titleBox.width-1&&summaryCenter>=titleBox.y&&summaryCenter<=titleBox.y+titleBox.height,`summary stays on the right of the heading at ${width}px`);
+   assert.ok(Math.abs(summaryBox.x+summaryBox.width-headerBox.x-headerBox.width)<=1,`summary aligns to the heading's right edge at ${width}px`);
+   const [firstTop,secondTop]=await totals.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().top));
+   assert.ok(Math.abs(firstTop-secondTop)<=1,`both counts stay on one line at ${width}px`);
    assert.equal(await delayed.getByText('매분',{exact:true}).isVisible(),true);
    assert.equal(await recentRun.isVisible(),true);
    assert.equal(await summary.evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
@@ -288,21 +299,30 @@ async function auditDropdowns(page,scope){
   const sync=page.locator('.sync-panel');
   const list=sync.getByRole('list',{name:'예약 작업 목록',exact:true});
   const rows=list.getByRole('listitem');
-  const summary=sync.getByRole('list',{name:'예약 작업 요약',exact:true});
+  const summary=sync.getByRole('group',{name:'예약 작업 요약',exact:true});
   const watchdog=sync.getByRole('button',{name:'푸시 발송 감시 예약 작업 정보',exact:true});
   await sync.getByText('수집 오류',{exact:true}).waitFor();
   assert.equal(await rows.count(),16);
   assert.equal(await watchdog.count(),0);
   await sync.getByRole('button',{name:'선수단 재시도 예약 작업 정보',exact:true}).waitFor();
-  await summary.getByText('중단 1개',{exact:true}).waitFor();
+  await summary.getByText('경고 3개',{exact:true}).waitFor();
+  await summary.getByText('주의 3개',{exact:true}).waitFor();
   const statuses=(await rows.locator('.dashboard-cron-status').allTextContents()).map(value=>value.replace('현재 상태','').trim());
   assert.deepEqual(new Set(statuses.slice(0,3)),new Set(['실행 지연','수집 오류','데이터 정합성 오류']));
-  assert.equal(statuses.at(-1),'중단됨');
+  assert.deepEqual(statuses.slice(3,7),['확인 불가','갱신 확인 불가','갱신 확인 불가','중단됨']);
+  assert.ok(statuses.slice(7).every(status=>status==='예약 정상'));
   for(const width of [1440,1140,390,320]){
    await page.setViewportSize({width,height:1000});
    const boxes=await rows.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
    assert.ok(boxes.every(box=>Math.abs(box.left-boxes[0].left)<=1&&Math.abs(box.right-boxes[0].right)<=1),`one aligned column at ${width}px`);
    assert.ok(boxes.slice(1).every((box,index)=>box.top>=boxes[index].bottom-1),`one job per row in visual order at ${width}px`);
+   assert.ok(boxes.every(box=>box.height>=64),`each job has at least 64px of height at ${width}px`);
+   const pad=width<=390?'12px':'16px';
+   const padding=await rows.evaluateAll(cards=>cards.map(card=>{
+    const css=getComputedStyle(card);
+    return [css.paddingTop,css.paddingRight,css.paddingBottom,css.paddingLeft];
+   }));
+   assert.ok(padding.every(row=>row.join(' ')===`12px ${pad} 12px ${pad}`),`rows have consistent padding at ${width}px`);
    assert.equal(await list.evaluate(el=>el.scrollWidth>el.clientWidth+1),false,`job list fits at ${width}px`);
    assert.equal(await sync.evaluate(el=>el.scrollWidth>el.clientWidth+1),false,`job panel fits at ${width}px`);
    const clipped=await rows.evaluateAll(cards=>cards.flatMap(card=>{
@@ -326,7 +346,8 @@ async function auditDropdowns(page,scope){
   await menu(page,'대시보드').click();
   await watchdog.waitFor();
   assert.equal(await rows.count(),17);
-  await summary.getByText('중단 1개',{exact:true}).waitFor();
+  await summary.getByText('경고 3개',{exact:true}).waitFor();
+  await summary.getByText('주의 3개',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
  },{initial:{dashboardJobs:true,dashboardJobsGrid:true,monitoring:'dashboard-jobs'}});
  await run(browser,'Dashboard scheduled jobs distinguish failed reads, empty results and recovered rows',async page=>{

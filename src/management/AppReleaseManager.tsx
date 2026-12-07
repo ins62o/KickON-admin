@@ -32,7 +32,7 @@ function ReleaseForm({platform,release,canEdit,refreshing,onSaved,onMessage}:{pl
 
 function ReleaseHistory(){
   const history=useResource(readAppReleaseHistory),[page,setPage]=useState(1);
-  if(history.loading)return <WorkspaceSkeleton rows={3} rowHeight={57}/>;
+  if(history.loading)return <div className="app-release-history-skeleton"><WorkspaceSkeleton rows={3} rowHeight={48}/></div>;
   if(history.error)return <Empty error={history.error} retry={history.reload}/>;
   if(!history.data?.length)return <Empty message="아직 변경 이력이 없어요"/>;
   return <><div className="workspace-table-wrap"><table className="workspace-table app-release-history" aria-label="앱 업데이트 변경 이력">
@@ -45,14 +45,26 @@ function ReleaseHistory(){
   </table></div><Pager page={page} total={history.data.length} pageSize={5} onChange={setPage}/></>;
 }
 
+function ReleaseFormsSkeleton({canEdit}:{canEdit:boolean}){
+  return <div className="app-release-grid app-release-loading workspace-skeleton" role="status" aria-busy="true" aria-label="불러오는 중">
+    {platforms.map(platform=><div className="workspace-form app-release-form" key={platform.value} aria-hidden="true">
+      <div className="app-release-card-heading"><div><h3>{platform.label}</h3><span>{platform.store}</span></div><span className="skeleton-line skeleton-detail-label"/></div>
+      <div className="workspace-form-field"><span>출시 버전</span><span className="skeleton-line skeleton-field"/></div>
+      <div className="app-release-toggle"><span>업데이트 안내</span><span className="skeleton-line app-release-toggle-placeholder"/></div>
+      <p className="app-release-updated"><span className="skeleton-line skeleton-detail-value"/></p>
+      {canEdit?<div className="app-release-actions"><span className="skeleton-line app-release-action-placeholder"/><span className="skeleton-line app-release-action-placeholder"/></div>:null}
+    </div>)}
+  </div>;
+}
+
 export function AppReleaseManager({admin}:{admin:AdminIdentity}){
   const releases=useResource(readAppReleases,true),[message,setMessage]=useState(''),[revision,setRevision]=useState(0),[historyOpen,setHistoryOpen]=useState(false);
   const canEdit=admin.role==='admin'||admin.role==='super_admin';
   const reload=()=>{releases.reload();setRevision(value=>value+1);};
   return <section className="workspace-panel app-release-panel"><div className="workspace-toolbar app-release-heading"><h2>앱 업데이트</h2><Refresh onClick={reload} disabled={releases.loading}/></div>
-    {releases.loading&&!releases.data?<WorkspaceSkeleton shape="cards"/>:releases.error?<Empty error={releases.error} retry={reload}/>:<>
+    {releases.error?<Empty error={releases.error} retry={reload}/>:<>
       {!canEdit?<p className="app-release-readonly">설정 변경은 관리자와 최고 관리자만 할 수 있어요</p>:null}
-      <div className="app-release-grid">{platforms.map(platform=>{const release=releases.data?.find(row=>row.platform===platform.value);return <ReleaseForm key={`${platform.value}:${release?.updated_at}:${release?.version}:${release?.enabled}`} platform={platform} release={release} canEdit={canEdit} refreshing={releases.loading} onSaved={reload} onMessage={setMessage}/>;})}</div>
+      {releases.loading&&!releases.data?<ReleaseFormsSkeleton canEdit={canEdit}/>:<div className="app-release-grid">{platforms.map(platform=>{const release=releases.data?.find(row=>row.platform===platform.value);return <ReleaseForm key={`${platform.value}:${release?.updated_at}:${release?.version}:${release?.enabled}`} platform={platform} release={release} canEdit={canEdit} refreshing={releases.loading} onSaved={reload} onMessage={setMessage}/>;})}</div>}
     </>}
     <details className="app-release-history-section" onToggle={event=>setHistoryOpen(event.currentTarget.open)}><summary>최근 변경 이력</summary>{historyOpen?<ReleaseHistory key={revision}/>:null}</details>
     <Feedback message={message}/>

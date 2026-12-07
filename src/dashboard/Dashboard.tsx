@@ -4,13 +4,14 @@ import type { AdminIdentity } from "../auth/policy";
 import { authClient, authConfig } from "../auth/client";
 import { AnimatedNumber } from "../components/AnimatedNumber";
 import { AdminHeader } from "./AdminHeader";
-import { pages, pageFromUrl, pageUrl, operationTabFromUrl, dataTabFromUrl, type OperationTab, type Page } from "./navigation";
+import { pages, pageFromUrl, pageUrl, operationTabFromUrl, dataTabFromUrl, pushKindFromUrl, teamIdFromUrl, type OperationTab, type Page } from "./navigation";
 import { DashboardBodySkeleton, DashboardJobsSkeleton, ProviderGaugeSkeleton } from "./DashboardSkeleton";
 import { ActivityChart, ProviderGauge } from "./DashboardCharts";
 import { Toast } from "../components/Toast";
 import { parseProviderUsage, readDashboard, readProviderUsage, readRecordedProviderUsage, recordedUsageIsFresh, type DashboardData, type ProviderUsage } from "./data";
 import "./dashboard.css";
 import {WorkspacePageSkeleton} from "../management/WorkspaceSkeleton";
+import {pushDeliveryMetrics} from "../management/push-model";
 import "../management/workspace.css";
 
 // Each menu's code is fetched the first time it is opened, so signing in and the dashboard do not wait for every workspace.
@@ -103,6 +104,8 @@ export function Dashboard({ admin, pending, error, signOut }: { admin: AdminIden
   const total = data?.summary.totalProfiles ?? null;
   const hasError = (data && Object.values(data.errors).some(Boolean)) || provider?.failed;
   const warning = error || (page === "dashboard" && !loading && hasError ? "일부 현황을 불러오지 못했어요" : "");
+  const dataTab=page==="data"?dataTabFromUrl(window.location.href):null;
+  const dataDetail=dataTab==="push"?Boolean(pushKindFromUrl(window.location.href)):dataTab==="teams"&&Boolean(teamIdFromUrl(window.location.href));
   return <div className="dashboard-screen">
     <a href="#dashboard-main" className="skip-link">본문으로 바로가기</a>
     <div className="dashboard-shell">
@@ -127,8 +130,13 @@ export function Dashboard({ admin, pending, error, signOut }: { admin: AdminIden
         {page==='dashboard'?<LoadBoundary><Suspense fallback={<DashboardJobsSkeleton/>}><DashboardScheduledJobs/></Suspense></LoadBoundary>:null}
         </>}
         </div>
-        <div hidden={page!=="users"}>{usersVisited?<LoadBoundary><Suspense fallback={<WorkspacePageSkeleton stats={3}/>}><UsersWorkspace active={page==="users"}/></Suspense></LoadBoundary>:null}</div>
-        {page === "operations" || page === "data" ? <LoadBoundary key={page}><Suspense fallback={page === "operations" ? <WorkspacePageSkeleton stats={3} tabs={7}/> : (dataTabFromUrl(window.location.href) === "monitoring" ? <WorkspacePageSkeleton stats={0} tabs={5} tabsFirst shape="monitor"/> : <WorkspacePageSkeleton stats={4} tabs={5} tabsFirst/>)}>{page === "operations" ? <OperationsWorkspace admin={admin} tab={operationTab} onTabChange={tab=>navigate("operations",tab)}/> : <DataWorkspace admin={admin}/>}</Suspense></LoadBoundary> : null}
+        <div hidden={page!=="users"}>{usersVisited?<LoadBoundary><Suspense fallback={<WorkspacePageSkeleton stats={3} table={{columns:3,mobileColumns:3,rowHeight:64,media:true,numeric:2}}/>}><UsersWorkspace active={page==="users"}/></Suspense></LoadBoundary>:null}</div>
+        {page === "operations" || page === "data" ? <LoadBoundary key={page}><Suspense fallback={page === "operations"
+          ? <WorkspacePageSkeleton stats={3} tabs={7} shape={operationTab==="app-updates"||operationTab==="marketing"?"cards":"table"}/>
+          : <WorkspacePageSkeleton stats={dataTab==="monitoring"||dataDetail?0:dataTab==="push"?pushDeliveryMetrics.length+2:4} tabs={5} tabsFirst
+              shape={dataTab==="monitoring"?"monitor":dataDetail?"detail":"table"} statsClassName={dataTab==="push"?"push-overview":""}/>}>
+          {page === "operations" ? <OperationsWorkspace admin={admin} tab={operationTab} onTabChange={tab=>navigate("operations",tab)}/> : <DataWorkspace admin={admin}/>}
+        </Suspense></LoadBoundary> : null}
         </div>
       </main>
     </div>
