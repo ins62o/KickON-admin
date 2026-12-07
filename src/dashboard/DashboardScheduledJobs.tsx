@@ -59,7 +59,7 @@ export function DashboardScheduledJobs(){
    })}
   </ul>:null}
   {error?<Empty error={error} retry={health.reload}/>:!data?<WorkspaceSkeleton rowHeight={48}/>:jobs.length===0?<Empty message="등록된 예약 작업이 없어요"/>:null}
-  {jobs.length>0?<ul className="dashboard-cron-jobs" role="list" aria-label="예약 작업 목록" style={{gridTemplateColumns:`repeat(${Math.ceil(jobs.length/2)}, minmax(7rem, 1fr))`}}>
+  {jobs.length>0?<ul className="dashboard-cron-jobs" role="list" aria-label="예약 작업 목록">
    {jobs.map(({job,status})=>{
     const name=syncTask(job.job_name).name,schedule=syncScheduleLabel(job.schedule);
     const id=`dashboard-cron-${job.job_id}`;

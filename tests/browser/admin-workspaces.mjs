@@ -284,7 +284,7 @@ async function auditDropdowns(page,scope){
   await ready(page);
   assert.equal(await page.locator('.metric-value .visually-hidden').allTextContents().then(v=>v.join(',')),'20,123,42,2');
  },{initial:{dashboardJobs:true,monitoring:'dashboard-jobs'}});
- await run(browser,'Dashboard scheduled jobs keep two lines and hide only the inactive push watchdog',async page=>{
+ await run(browser,'Dashboard scheduled jobs keep one column and hide only the inactive push watchdog',async page=>{
   const sync=page.locator('.sync-panel');
   const list=sync.getByRole('list',{name:'예약 작업 목록',exact:true});
   const rows=list.getByRole('listitem');
@@ -300,27 +300,19 @@ async function auditDropdowns(page,scope){
   assert.equal(statuses.at(-1),'중단됨');
   for(const width of [1440,1140,390,320]){
    await page.setViewportSize({width,height:1000});
-   const tops=await rows.evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().top)));
-   assert.equal(new Set(tops).size,2,`two rows at ${width}px`);
-   assert.ok(tops.slice(0,8).every(top=>top===tops[0])&&tops.slice(8).every(top=>top===tops[8])&&tops[0]<tops[8],`eight cards per line in visual order at ${width}px`);
-   const layout=await list.evaluate(el=>{
-    let viewport=el;
-    while(viewport.parentElement&&!['auto','scroll'].includes(getComputedStyle(viewport).overflowX)&&!viewport.parentElement.matches('.sync-panel'))viewport=viewport.parentElement;
-    const last=el.lastElementChild;
-    const scrolls=viewport.scrollWidth>viewport.clientWidth+1;
-    if(scrolls)viewport.scrollTo({left:viewport.scrollWidth,behavior:'instant'});
-    return {scrolls,scrollLeft:viewport.scrollLeft,lastFits:last.getBoundingClientRect().right<=viewport.getBoundingClientRect().right+1};
-   });
-   assert.equal(layout.scrolls,width<=390,`only narrow screens scroll at ${width}px`);
-   assert.equal(layout.scrollLeft>0,width<=390,`scroll reaches later cards at ${width}px`);
-   assert.equal(layout.lastFits,true,`last card is reachable at ${width}px`);
+   const boxes=await rows.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
+   assert.ok(boxes.every(box=>Math.abs(box.left-boxes[0].left)<=1&&Math.abs(box.right-boxes[0].right)<=1),`one aligned column at ${width}px`);
+   assert.ok(boxes.slice(1).every((box,index)=>box.top>=boxes[index].bottom-1),`one job per row in visual order at ${width}px`);
+   assert.equal(await list.evaluate(el=>el.scrollWidth>el.clientWidth+1),false,`job list fits at ${width}px`);
+   assert.equal(await sync.evaluate(el=>el.scrollWidth>el.clientWidth+1),false,`job panel fits at ${width}px`);
    const clipped=await rows.evaluateAll(cards=>cards.flatMap(card=>{
     const box=card.getBoundingClientRect();
     const time=card.querySelector('.dashboard-cron-time').getBoundingClientRect();
     const badge=card.querySelector('.seed-badge__root');
     const bounds=badge.getBoundingClientRect();
     const label=badge.querySelector('.seed-badge__label');
-    return bounds.left<box.left-1||bounds.right>box.right+1||bounds.top<time.bottom-1||bounds.bottom>box.bottom+1||label.scrollWidth>label.clientWidth+1
+    const overlapsTime=bounds.left<time.right-1&&bounds.right>time.left+1&&bounds.top<time.bottom-1&&bounds.bottom>time.top+1;
+    return bounds.left<box.left-1||bounds.right>box.right+1||bounds.top<box.top-1||bounds.bottom>box.bottom+1||overlapsTime||label.scrollWidth>label.clientWidth+1
      ?[{status:label.textContent,cardWidth:box.width,badgeWidth:bounds.width,labelWidth:label.clientWidth}]:[];
    }));
    assert.deepEqual(clipped,[],`badges fit without overlapping the latest run at ${width}px`);
