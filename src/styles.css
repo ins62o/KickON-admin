@@ -38,6 +38,7 @@
 @source "./management/MatchdayEditor.tsx";
 @source "./management/MemberDetailDialog.tsx";
 @source "./management/NoticeDetails.tsx";
+@source "./management/OfficialMembershipDialog.tsx";
 @source "./management/OperationsWorkspace.tsx";
 @source "./management/PlayerDetailDialog.tsx";
 @source "./management/PushDeliveryDialog.tsx";
@@ -72,6 +73,7 @@
 @source "./management/member-reads.ts";
 @source "./management/model.ts";
 @source "./management/notice-actions.ts";
+@source "./management/official-memberships.ts";
 @source "./management/permissions.ts";
 @source "./management/push-model.ts";
 @source "./management/push-settings.ts";

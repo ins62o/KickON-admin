@@ -16,7 +16,7 @@ const artifacts=process.env.QA_ARTIFACT_DIR||path.join(os.tmpdir(),'kickon-admin
 fs.mkdirSync(artifacts,{recursive:true});
 const results=[];
 const dependencyBase=process.env.QA_DEPENDENCY_BASE||'/node_modules/.vite/deps';
-const html=(role,screen)=>`<!doctype html><html lang="ko" data-seed data-seed-color-mode="light-only"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/node_modules/@seed-design/css/base.css"><link rel="stylesheet" href="/src/styles.css"><link rel="stylesheet" href="/src/admin-design.css"></head><body><div id="qa"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;const rm=await import('${dependencyBase}/react.js');const React=rm.default??rm;const dm=await import('${dependencyBase}/react-dom_client.js');const {createRoot}=dm.default??dm;const {initializeTheme}=await import('/src/theme.ts');initializeTheme();const {Dashboard}=await import('/src/dashboard/Dashboard.tsx');const {LoginPage}=await import('/src/components/LoginPage.tsx');createRoot(document.getElementById('qa')).render(${JSON.stringify(screen)}==='login'?React.createElement(LoginPage,{checking:false,pending:false,error:'',signIn:async()=>{}}):React.createElement(Dashboard,{admin:{userId:'qa',email:'qa@example.test',displayName:'QA',role:${JSON.stringify(role)}},pending:false,error:'',signOut:async()=>{window.qa.signOut=true}}));</script></body></html>`;
+const html=(role,screen)=>`<!doctype html><html lang="ko" data-seed data-seed-color-mode="light-only"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/src/pretendard.css"><link rel="stylesheet" href="/src/kickon-ui.css"><link rel="stylesheet" href="/src/styles.css"><link rel="stylesheet" href="/src/admin-design.css"></head><body><div id="qa"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;const rm=await import('${dependencyBase}/react.js');const React=rm.default??rm;const dm=await import('${dependencyBase}/react-dom_client.js');const {createRoot}=dm.default??dm;const {initializeTheme}=await import('/src/theme.ts');initializeTheme();const {Dashboard}=await import('/src/dashboard/Dashboard.tsx');const {LoginPage}=await import('/src/components/LoginPage.tsx');createRoot(document.getElementById('qa')).render(${JSON.stringify(screen)}==='login'?React.createElement(LoginPage,{checking:false,pending:false,error:'',signIn:async()=>{}}):React.createElement(Dashboard,{admin:{userId:'qa',email:'qa@example.test',displayName:'QA',role:${JSON.stringify(role)}},pending:false,error:'',signOut:async()=>{window.qa.signOut=true}}));</script></body></html>`;
 const ready=page=>page.waitForFunction(()=>[...document.querySelectorAll('[aria-busy="true"]')].every(el=>el.getClientRects().length===0),{},{timeout:12000});
 const statValues=scope=>scope.locator('.workspace-stat > strong').evaluateAll(nodes=>nodes.map(node=>{const copy=node.cloneNode(true);copy.querySelectorAll('.visually-hidden').forEach(el=>el.remove());return copy.textContent;}));
 const menu=(page,name)=>page.getByRole('navigation',{name:'관리자 메뉴',exact:true}).getByRole('button',{name,exact:true});
@@ -26,7 +26,12 @@ async function chooseInCalendar(page,label,value){const [year,month]=value.split
 async function pickDate(page,label,value){await page.getByRole('button',{name:new RegExp(`^${label}:`)}).click();await chooseInCalendar(page,label,value);}
 async function pickFieldDate(scope,page,label,value){await scope.getByRole('button',{name:`${label} 달력 열기`,exact:true}).click();await chooseInCalendar(page,label,value);}
 async function tab(page,name){const button=page.getByRole('tab',{name,exact:true});if(await button.isVisible())await button.click();else await select(page,'관리 항목',name);await ready(page);}
-async function dataTab(page,name){const button=page.getByRole('navigation',{name:'관리 항목',exact:true}).getByRole('button',{name,exact:true});if(await button.isVisible())await button.click();else await select(page,'관리 항목',name);}
+async function dataTab(page,name){
+ const navigation=page.locator('.data-navigation');
+ await navigation.waitFor();
+ const button=navigation.getByRole('button',{name,exact:true});
+ if(await button.isVisible())await button.click();else await select(page,'관리 항목',name);
+}
 async function closeDialog(page){await page.getByRole('dialog').getByRole('button',{name:'닫기',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});}
 async function openFixture(page,index=0,edit=false){await page.locator('.fixture-schedule-table tbody tr').nth(index).locator('td').last().click();const modal=page.getByRole('dialog',{name:'경기 일정 정보',exact:true});await modal.waitFor();if(edit)await modal.getByRole('button',{name:'일정 수정',exact:true}).click();return modal;}
 async function run(browser,name,callback,options={}){
@@ -249,7 +254,13 @@ async function auditDropdowns(page,scope){
    assert.equal(await sync.locator('tbody tr').first().locator('time').isVisible(),true);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   }
-  assert.equal(await page.getByRole('button',{name:'새로고침',exact:true}).count(),0);
+  const refresh=page.locator('.dashboard-title-row').getByRole('button',{name:'새로고침',exact:true});
+  assert.equal(await page.getByRole('button',{name:'새로고침',exact:true}).count(),1);
+  const reads=await page.evaluate(()=>window.qa.reads.filter(row=>row.name==='admin_get_dashboard_summary').length);
+  await refresh.click();
+  await page.waitForFunction(before=>window.qa.reads.filter(row=>row.name==='admin_get_dashboard_summary').length===before+1,reads);
+  await ready(page);
+  assert.equal(await page.locator('.metric-value .visually-hidden').allTextContents().then(v=>v.join(',')),'20,123,42,2');
  });
  await run(browser,'Dashboard cards and persistent header, history and account keyboard',async page=>{
   await ready(page);await page.evaluate(()=>window.header=document.querySelector('.dashboard-header'));
@@ -311,9 +322,9 @@ async function auditDropdowns(page,scope){
   assert.equal(await opener.textContent(),'');assert.equal(await opener.getAttribute('aria-haspopup'),'dialog');
   await opener.focus();await page.keyboard.press('Enter');const modal=page.getByRole('dialog',{name:'구단별 가입 현황',exact:true});await modal.waitFor();
   assert.deepEqual(await modal.getByRole('tab').allTextContents(),['K리그 1','K리그 2','미분류']);
-  const groups=modal.locator('.team-membership-group');assert.equal(await groups.count(),1);assert.equal(await modal.getByRole('tab',{name:'K리그 1',exact:true}).getAttribute('aria-selected'),'true');
   // The hidden K League 1 sizer repeats rows for height; assertions read the visible list only.
   const list=modal.locator('.team-membership-scroll');
+  const groups=modal.locator('.team-membership-group');assert.equal(await groups.count(),1);assert.equal(await modal.getByRole('tab',{name:'K리그 1',exact:true}).getAttribute('aria-selected'),'true');
   const counts=await list.locator('.team-membership-row dd').allTextContents();assert.equal(counts.length,5);
   assert.equal(await list.locator('.team-membership-bar > span').count(),5);
   const ratios=await list.locator('.team-membership-bar').evaluateAll(bars=>bars.map(bar=>bar.firstElementChild.getBoundingClientRect().width/bar.getBoundingClientRect().width));
@@ -325,7 +336,7 @@ async function auditDropdowns(page,scope){
   assert.equal(await modal.getByRole('tab',{name:'K리그 2',exact:true}).getAttribute('aria-selected'),'true');assert.equal(await groups.count(),1);
   counts.push(...await list.locator('.team-membership-row dd').allTextContents());assert.equal(await list.getByText('FC 서울',{exact:true}).count(),0);
   const heights=await Promise.all([list,modal.locator('.team-membership-sizer')].map(item=>item.evaluate(element=>element.getBoundingClientRect().height)));assert.ok(Math.abs(heights[0]-heights[1])<1,'Every league list keeps the K League 1 height');
- await modal.getByText('수원 삼성',{exact:true}).waitFor();
+  await list.getByText('수원 삼성',{exact:true}).waitFor();
   assert.equal(await list.locator('.team-membership-bar').evaluateAll(bars=>bars.every(bar=>Math.abs(bar.firstElementChild.getBoundingClientRect().width-bar.getBoundingClientRect().width)<1)),true,'Bars scale to the selected league');
   await page.keyboard.press('ArrowRight');assert.equal(await modal.getByRole('tab',{name:'미분류',exact:true}).getAttribute('aria-selected'),'true');
   counts.push(...await list.locator('.team-membership-row dd').allTextContents());assert.equal(counts.reduce((sum,count)=>sum+Number(count.replace(/[^0-9]/g,'')),0),23);
@@ -333,10 +344,10 @@ async function auditDropdowns(page,scope){
   for(const width of [1440,390,320]){
    await page.setViewportSize({width,height:900});
    assert.equal(await modal.evaluate(el=>{const box=el.getBoundingClientRect();return box.left>=0&&box.right<=innerWidth&&box.top>=0&&box.bottom<=innerHeight&&el.scrollWidth<=el.clientWidth;}),true);
-   assert.equal(await modal.locator('.team-membership-bar').evaluateAll(bars=>bars.every(bar=>{const box=bar.getBoundingClientRect(),row=bar.closest('.team-membership-row').getBoundingClientRect();return box.width>0&&box.left>=row.left&&box.right<=row.right&&box.bottom<=row.bottom;})),true);
+   assert.equal(await list.locator('.team-membership-bar').evaluateAll(bars=>bars.every(bar=>{const box=bar.getBoundingClientRect(),row=bar.closest('.team-membership-row').getBoundingClientRect();return box.width>0&&box.left>=row.left&&box.right<=row.right&&box.bottom<=row.bottom;})),true);
    const heading=await page.locator('.user-list-toolbar > h2').boundingBox(),button=await page.locator('.team-membership-button').boundingBox();assert.ok(button.x>heading.x+heading.width);assert.ok(Math.abs(button.y+button.height/2-heading.y-heading.height/2)<2);
    await modal.screenshot({path:path.join(artifacts,`team-membership-${theme}-${width}.png`)});
-   await modal.getByRole('tab',{name:'K리그 2',exact:true}).click();assert.equal(await groups.count(),1);assert.equal(await modal.locator('.team-membership-row').count(),4);
+   await modal.getByRole('tab',{name:'K리그 2',exact:true}).click();assert.equal(await groups.count(),1);assert.equal(await list.locator('.team-membership-row').count(),4);
    await modal.screenshot({path:path.join(artifacts,`team-membership-k2-${theme}-${width}.png`)});await modal.getByRole('tab',{name:'K리그 1',exact:true}).click();
   }
   await page.keyboard.press('Escape');await modal.waitFor({state:'hidden'});assert.equal(await opener.evaluate(el=>el===document.activeElement),true);
@@ -345,19 +356,21 @@ async function auditDropdowns(page,scope){
  },{theme,initial:{memberCount:23},context:{reducedMotion:theme==='dark'?'no-preference':'reduce'}});
  await run(browser,'Users team membership keeps missing teams separate and displays measured zero counts',async page=>{
   await ready(page);await page.getByRole('button',{name:'구단별 가입 현황',exact:true}).click();const modal=page.getByRole('dialog',{name:'구단별 가입 현황',exact:true});await modal.waitFor();
-  assert.equal(await modal.locator('.team-membership-row').filter({hasText:'FC 서울'}).locator('dd').textContent(),'0명');
-  assert.equal(await modal.locator('.team-membership-row').filter({hasText:'FC 서울'}).locator('.team-membership-bar > span').evaluate(el=>el.getBoundingClientRect().width),0);
-  const counts=await modal.locator('dd').allTextContents();await modal.getByRole('tab',{name:'K리그 2',exact:true}).click();counts.push(...await modal.locator('dd').allTextContents());
-  assert.equal(await modal.locator('.team-membership-bar > span').evaluateAll(fills=>fills.every(fill=>fill.getBoundingClientRect().width===0)),true,'An empty league has empty bars');
-  await modal.getByRole('tab',{name:'미분류',exact:true}).click();const unknown=modal.locator('.team-membership-group');
-  assert.equal(await unknown.locator('.team-membership-row').filter({hasText:'응원 팀 미설정'}).locator('dd').textContent(),'1명');
-  assert.equal(await unknown.locator('.team-membership-row').filter({hasText:'미등록 구단'}).locator('dd').textContent(),'1명');
-  counts.push(...await modal.locator('dd').allTextContents());assert.equal(counts.reduce((sum,count)=>sum+Number(count.replace(/[^0-9]/g,'')),0),3);
+  const list=modal.locator('.team-membership-scroll');
+  assert.equal(await list.locator('.team-membership-row').filter({hasText:'FC 서울'}).locator('dd').textContent(),'0명');
+  assert.equal(await list.locator('.team-membership-row').filter({hasText:'FC 서울'}).locator('.team-membership-bar > span').evaluate(el=>el.getBoundingClientRect().width),0);
+  const counts=await list.locator('dd').allTextContents();await modal.getByRole('tab',{name:'K리그 2',exact:true}).click();counts.push(...await list.locator('dd').allTextContents());
+  assert.equal(await list.locator('.team-membership-bar > span').evaluateAll(fills=>fills.every(fill=>fill.getBoundingClientRect().width===0)),true,'An empty league has empty bars');
+  await modal.getByRole('tab',{name:'미분류',exact:true}).click();
+  assert.equal(await list.locator('.team-membership-row').filter({hasText:'응원 팀 미설정'}).locator('dd').textContent(),'1명');
+  assert.equal(await list.locator('.team-membership-row').filter({hasText:'미등록 구단'}).locator('dd').textContent(),'1명');
+  counts.push(...await list.locator('dd').allTextContents());assert.equal(counts.reduce((sum,count)=>sum+Number(count.replace(/[^0-9]/g,'')),0),3);
  },{page:'users',initial:{memberCount:3,memberTeamEdge:true}});
  await run(browser,'Users team membership waits for roster reads and never turns failed counts into zero',async page=>{
   const opener=page.getByRole('button',{name:'구단별 가입 현황',exact:true});await opener.click();const modal=page.getByRole('dialog',{name:'구단별 가입 현황',exact:true});await modal.locator('.workspace-skeleton').waitFor();await ready(page);
-  assert.equal(await modal.locator('.team-membership-row').count(),0);await modal.getByText('QA 정보를 불러오지 못했어요 다시 시도해 주세요',{exact:true}).waitFor();
-  await page.evaluate(()=>window.qa.fail=[]);await modal.getByRole('button',{name:'다시 불러오기',exact:true}).click();await ready(page);assert.equal(await modal.locator('.team-membership-row').count(),5);assert.deepEqual(await modal.getByRole('tab').allTextContents(),['K리그 1','K리그 2']);await closeDialog(page);
+  const rows=modal.locator('.team-membership-scroll .team-membership-row');
+  assert.equal(await rows.count(),0);await modal.getByText('QA 정보를 불러오지 못했어요 다시 시도해 주세요',{exact:true}).waitFor();
+  await page.evaluate(()=>window.qa.fail=[]);await modal.getByRole('button',{name:'다시 불러오기',exact:true}).click();await ready(page);assert.equal(await rows.count(),5);assert.deepEqual(await modal.getByRole('tab').allTextContents(),['K리그 1','K리그 2']);await closeDialog(page);
  },{page:'users',initial:{delay:700,fail:['members'],allTeamsClassified:true}});
  for(const theme of ['light','dark'])await run(browser,`Users ${theme} numbered pagination jumps ten pages and keeps search in sync`,async page=>{
   await ready(page);
@@ -540,7 +553,21 @@ async function auditDropdowns(page,scope){
  await run(browser,'Viewer cannot access notice, inquiry or report mutation controls',async page=>{await ready(page);assert.equal(await page.getByRole('button',{name:'공지 작성',exact:true}).count(),0);await page.getByRole('button',{name:'테스트 공지 0',exact:true}).click();assert.equal(await page.getByRole('dialog').getByRole('button',{name:'수정',exact:true}).count(),0);await closeDialog(page);await tab(page,'1:1 문의');await page.getByRole('button',{name:'테스트 문의',exact:true}).click();assert.equal(await page.getByRole('dialog').getByRole('button',{name:'저장',exact:true}).count(),0);await closeDialog(page);await tab(page,'신고 접수');await page.getByRole('button',{name:'욕설 · 비방',exact:true}).click();await ready(page);assert.equal(await page.getByRole('dialog').getByRole('button',{name:'저장',exact:true}).count(),0);assert.equal(await page.evaluate(()=>window.qa.writes.length),0)},{page:'operations',tab:'notices',role:'viewer'});
  await run(browser,'Inbox read failure retries without replacing it with an empty result',async page=>{await ready(page);await page.getByRole('button',{name:'다시 불러오기',exact:true}).waitFor();assert.equal(await page.getByText('조건에 맞는 접수 내역이 없어요',{exact:true}).count(),0);await page.evaluate(()=>window.qa.fail=[]);await page.getByRole('button',{name:'다시 불러오기',exact:true}).click();await ready(page);assert.equal(await page.locator('.inbox-row').count(),15)},{page:'operations',tab:'notices',initial:{fail:['inbox']}});
  await run(browser,'SEED brand contrast, keyboard tab navigation and reduced motion',async page=>{
-  await ready(page);const community=page.getByRole('tab',{name:'커뮤니티',exact:true});await community.focus();await page.keyboard.press('ArrowRight');await page.getByRole('tab',{name:'직관 인증',selected:true,exact:true}).waitFor();await ready(page);await page.keyboard.press('Home');await page.getByRole('tab',{name:'커뮤니티',selected:true,exact:true}).waitFor();await tab(page,'매치데이');const action=page.getByRole('button',{name:'초안 저장',exact:true});const colors=await action.evaluate(el=>({background:getComputedStyle(el).backgroundColor,color:getComputedStyle(el).color,feedback:getComputedStyle(el).getPropertyValue('--seed-feedback-scale').trim()}));assert.equal(colors.background,'rgb(27, 100, 218)');assert.equal(colors.color,'rgb(255, 255, 255)');assert.equal(colors.feedback,'1');const luminance=rgb=>{const channels=rgb.match(/\d+/g).map(Number).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return channels[0]*.2126+channels[1]*.7152+channels[2]*.0722};assert.ok((luminance(colors.color)+.05)/(luminance(colors.background)+.05)>=4.5);await page.getByRole('button',{name:'다크 테마로 전환',exact:true}).click();assert.equal(await action.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(27, 100, 218)');
+  await ready(page);const community=page.getByRole('tab',{name:'커뮤니티',exact:true});await community.focus();await page.keyboard.press('ArrowRight');await page.getByRole('tab',{name:'직관 인증',selected:true,exact:true}).waitFor();await ready(page);await page.keyboard.press('Home');await page.getByRole('tab',{name:'커뮤니티',selected:true,exact:true}).waitFor();await tab(page,'매치데이');
+  const action=page.getByRole('button',{name:'초안 저장',exact:true});
+  const colors=await action.evaluate(el=>({background:getComputedStyle(el).backgroundColor,color:getComputedStyle(el).color}));
+  assert.equal(colors.background,'rgb(27, 100, 218)');assert.equal(colors.color,'rgb(255, 255, 255)');
+  await action.hover();
+  await page.mouse.down();
+  const pressed=await action.evaluate(async el=>{
+   await Promise.all(el.getAnimations().map(animation=>animation.finished));
+   const scale=getComputedStyle(el).scale;
+   return {active:el.matches(':active'),scale:scale==='none'?1:Number.parseFloat(scale)};
+  });
+  await page.mouse.move(0,0);
+  await page.mouse.up();
+  assert.deepEqual(pressed,{active:true,scale:1});
+  const luminance=rgb=>{const channels=rgb.match(/\d+/g).map(Number).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return channels[0]*.2126+channels[1]*.7152+channels[2]*.0722};assert.ok((luminance(colors.color)+.05)/(luminance(colors.background)+.05)>=4.5);await page.getByRole('button',{name:'다크 테마로 전환',exact:true}).click();assert.equal(await action.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(27, 100, 218)');
  },{page:'operations'});
  await run(browser,'Mobile export dropdown stays visible, clickable and keyboard accessible',async page=>{
   await ready(page);const combo=page.getByRole('combobox',{name:'파일 형식: PNG',exact:true});await combo.evaluate(el=>el.scrollIntoView({block:'end'}));await combo.click();const list=page.getByRole('listbox',{name:'파일 형식',exact:true});await list.waitFor();const visibility=await list.evaluate(el=>[...el.querySelectorAll('[role=option]')].map(option=>{const r=option.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;return y>=0&&y<innerHeight&&option.contains(document.elementFromPoint(x,y))}));assert.deepEqual(visibility,[true,true]);await page.getByRole('option',{name:'JPG',exact:true}).click();await page.getByRole('combobox',{name:'파일 형식: JPG',exact:true}).focus();await page.keyboard.press('ArrowDown');await page.keyboard.press('Home');await page.keyboard.press('Enter');assert.equal(await page.getByRole('combobox',{name:'파일 형식: PNG',exact:true}).count(),1);
@@ -559,11 +586,40 @@ async function auditDropdowns(page,scope){
  await run(browser,'Marketing local drafts, duplicate, deletion and search',async page=>{
   await ready(page);await page.locator('.marketing-title-input').fill('테스트 매치데이');await pickDate(page,'경기 날짜','2026-10-24');await page.getByRole('button',{name:'경기 불러오기',exact:true}).click();await page.locator('.matchday-fixture').first().waitFor();await page.getByRole('button',{name:'초안 저장',exact:true}).click();assert.equal(await page.locator('.marketing-draft-card').count(),1);await page.getByRole('button',{name:'복제',exact:true}).click();await page.getByRole('button',{name:'초안 저장',exact:true}).click();assert.equal(await page.locator('.marketing-draft-card').count(),2);await page.getByRole('button',{name:'테스트 매치데이 복사본 초안 삭제',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'초안 삭제',exact:true}).click();assert.equal(await page.locator('.marketing-draft-card').count(),1);await page.getByRole('searchbox',{name:'저장한 초안 검색',exact:true}).fill('없는 초안');await page.getByText('검색한 초안이 없어요',{exact:true}).waitFor();await page.reload();await page.locator('.marketing-draft-card').waitFor();assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
  },{page:'operations',tab:'marketing'});
- await run(browser,'Marketing feature scroll, PNG/JPG and feed/story export bytes',async page=>{
-  await page.waitForFunction(()=>[...document.fonts].some(face=>face.family==='Elice Digital Baeum'&&face.weight==='700'&&face.status==='loaded'));
-  await ready(page);await page.locator('.marketing-title-input').fill('새로워진 킥온');const box=await page.locator('.marketing-features').boundingBox();for(let i=0;i<3;i++)await page.getByRole('button',{name:'항목 추가',exact:true}).click();assert.equal((await page.locator('.marketing-features').boundingBox()).height,box.height);assert.equal(await page.getByRole('button',{name:'항목 추가',exact:true}).isDisabled(),true);assert.equal(await page.locator('.marketing-features').evaluate(el=>el.scrollHeight>el.clientHeight),true);for(let i=1;i<=4;i++){await page.getByLabel(`업데이트 ${i} 제목`,{exact:true}).fill(`새 기능 ${i}`);await page.getByLabel(`업데이트 ${i} 설명`,{exact:true}).fill('업데이트 안내')}
-  for(const [format,extension] of [['PNG','png'],['JPG','jpg']]){await select(page,'파일 형식',format);const pending=page.waitForEvent('download');await page.getByRole('button',{name:`${format} 내보내기`,exact:true}).click();const download=await pending;const file=path.join(artifacts,`qa-export.${extension}`);await download.saveAs(file);const bytes=fs.readFileSync(file);if(extension==='png'){assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');assert.equal(bytes.readUInt32BE(16),1080);assert.equal(bytes.readUInt32BE(20),1350)}else assert.equal(bytes.subarray(0,3).toString('hex'),'ffd8ff')}
-  await select(page,'이미지 규격','스토리 9:16');await select(page,'파일 형식','PNG');const pending=page.waitForEvent('download');await page.getByRole('button',{name:'PNG 내보내기',exact:true}).click();const download=await pending;const file=path.join(artifacts,'qa-story.png');await download.saveAs(file);assert.equal(fs.readFileSync(file).readUInt32BE(20),1920);
+ await run(browser,'Marketing matchday list fades at scroll boundaries and exports feed and story images',async page=>{
+  await ready(page);
+  await pickDate(page,'경기 날짜','2026-10-24');
+  await page.getByRole('button',{name:'경기 불러오기',exact:true}).click();
+  const list=page.locator('.matchday-fixtures');
+  await list.locator('.matchday-fixture').first().waitFor();
+  assert.equal(await list.locator('.matchday-fixture').count(),8);
+  assert.ok(await list.evaluate(el=>el.scrollHeight-el.clientHeight>4));
+  const mask=()=>list.evaluate(el=>getComputedStyle(el).maskImage);
+  await page.locator('.matchday-fixtures[data-more-below]:not([data-more-above])').waitFor();
+  const top=await mask();
+  await list.evaluate(el=>{el.scrollTop=(el.scrollHeight-el.clientHeight)/2;});
+  await page.locator('.matchday-fixtures[data-more-above][data-more-below]').waitFor();
+  const middle=await mask();
+  await list.evaluate(el=>{el.scrollTop=el.scrollHeight;});
+  await page.locator('.matchday-fixtures[data-more-above]:not([data-more-below])').waitFor();
+  const bottom=await mask();
+  assert.ok([top,middle,bottom].every(value=>value.startsWith('linear-gradient(')));
+  assert.equal(new Set([top,middle,bottom]).size,3);
+  await list.evaluate(el=>{el.scrollTop=0;});
+  await page.locator('.matchday-fixtures[data-more-below]:not([data-more-above])').waitFor();
+  for(const [layout,format,filename,height] of [['피드 4:5','PNG','qa-export.png',1350],['피드 4:5','JPG','qa-export.jpg',1350],['스토리 9:16','PNG','qa-story.png',1920]]){
+   await select(page,'이미지 규격',layout);
+   await select(page,'파일 형식',format);
+   const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:`${format} 내보내기`,exact:true}).click()]);
+   const file=path.join(artifacts,filename);
+   await download.saveAs(file);
+   const bytes=fs.readFileSync(file);
+   if(format==='PNG'){
+    assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+    assert.equal(bytes.readUInt32BE(16),1080);
+    assert.equal(bytes.readUInt32BE(20),height);
+   }else assert.equal(bytes.subarray(0,3).toString('hex'),'ffd8ff');
+  }
  },{page:'operations',tab:'marketing'});
  }
  for(const theme of ['light','dark'])for(const width of [1440,390]){
@@ -580,7 +636,7 @@ async function auditDropdowns(page,scope){
     await page.setViewportSize({width,height:1000});await page.evaluate(()=>document.fonts.ready);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`No page overflow at ${width}px`);
     if(width===1440||width===390)await page.screenshot({path:path.join(artifacts,`${section}-${subtab||'main'}-${theme}-${width}.png`),fullPage:true});
    }
-   await page.getByRole('button',{name:'계정 메뉴',exact:true}).click();await page.getByRole('region',{name:'계정 정보',exact:true}).waitFor();await page.keyboard.press('Escape');const toggle=page.getByRole('button',{name:theme==='light'?'다크 테마로 전환':'라이트 테마로 전환',exact:true});await toggle.click();assert.equal(await page.evaluate(()=>document.documentElement.dataset.seedColorMode),theme==='light'?'dark-only':'light-only');
+   await page.getByRole('button',{name:'계정 메뉴',exact:true}).click();await page.getByRole('region',{name:'계정 정보',exact:true}).waitFor();await page.keyboard.press('Escape');const toggle=page.getByRole('button',{name:theme==='light'?'다크 테마로 전환':'라이트 테마로 전환',exact:true});await toggle.click();assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),theme==='light'?'dark':'light');
   },{page:section,tab:subtab,theme});
  }
  for(const theme of ['light','dark'])await run(browser,`Push details ${theme} show category information and real recipient outcomes with search and ten-row pages`,async page=>{
@@ -767,6 +823,57 @@ async function auditDropdowns(page,scope){
   await card.getByText('—',{exact:true}).waitFor();assert.equal(await card.isDisabled(),true);assert.equal(await card.getByText('0',{exact:true}).count(),0);
   assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
  },{page:'data',tab:'sync',initial:{monitoring:true,automationAudit:true,persistentSyncErrors:true}});
+ await run(browser,'Resource collection status uses measured cloud observations after a successful schedule',async page=>{
+  const scheduledAt='2026-10-19T00:00:00Z';
+  let status='healthy',observedAt='2026-10-18T23:59:00Z',collectionSource='cloud',requests=0;
+  await page.route('**/api/admin/system-metrics',route=>{
+   requests++;
+   const payload=monitoringFixture(true,route.request().postDataJSON().range);
+   return route.fulfill({json:{...payload,collectionSource,current:{...payload.current,status,observedAt}}});
+  });
+  await menu(page,'데이터 관리').click();
+  await page.getByRole('heading',{name:'서버 모니터링',exact:true}).waitFor();
+  await dataTab(page,'동기화 관리');
+  const table=page.locator('.automatic-sync-table'),opener=page.getByRole('button',{name:'서버 자원 수집 자동 동기화 정보',exact:true});
+  const row=table.getByRole('row').filter({has:opener});
+  const card=page.getByRole('button',{name:'오류 작업 목록 보기',exact:true});
+  const count=card.locator('strong > span[aria-hidden="true"]');
+  const refresh=page.getByRole('button',{name:'새로고침',exact:true});
+  await row.locator('.sync-status-badge[title^="수집 확인 중"]').waitFor();
+  await card.getByText('—',{exact:true}).waitFor();
+  assert.equal(requests,1);
+
+  status='unreachable';observedAt=scheduledAt;
+  await refresh.click();
+  await row.getByText('오류',{exact:true}).waitFor();
+  await count.filter({hasText:/^1$/}).waitFor();
+  await card.click();
+  assert.equal(await table.getByRole('row').count(),2);
+  await opener.click();
+  const detail=page.getByRole('dialog',{name:'서버 자원 수집',exact:true});
+  await detail.getByText('최근 서버 자원 수집에서 연결 실패를 기록했어요',{exact:true}).waitFor();
+  await closeDialog(page);
+  await page.getByRole('button',{name:'전체 작업 보기',exact:true}).click();
+
+  status='healthy';
+  await refresh.click();
+  await row.getByText('정상',{exact:true}).waitFor();
+  await count.filter({hasText:/^0$/}).waitFor();
+
+  status='unreachable';observedAt='2026-10-18T23:59:00Z';
+  const response=page.waitForResponse('**/api/admin/system-metrics');
+  await refresh.click();
+  await response;
+  await page.waitForFunction(()=>!document.querySelector('.system-heading button[aria-label="새로고침"]')?.disabled);
+  assert.equal(await row.getByText('정상',{exact:true}).count(),1);
+
+  collectionSource='local';status='healthy';observedAt=scheduledAt;
+  await refresh.click();
+  await row.locator('.sync-status-badge[title^="수집 확인 불가"]').waitFor();
+  await card.getByText('—',{exact:true}).waitFor();
+  assert.equal(requests,5);
+  assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
+ },{initial:{monitoring:true,syncOverview:true}});
  for(const theme of ['light','dark'])await run(browser,`Automation audit ${theme} includes every scheduled task and shows read-only push settings`,async page=>{
   await ready(page);await dataTab(page,'푸시 알림');await ready(page);const push=page.locator('.push-settings-panel'),automatic=page.locator('.automatic-sync-table'),section=automatic.locator('..').locator('..');
   assert.equal(await push.locator('tbody tr').count(),3);assert.equal(await push.getByText('실제 발송',{exact:true}).count(),3);assert.equal(await push.getByText('푸시 연결 없음',{exact:true}).count(),0);
@@ -800,7 +907,7 @@ async function auditDropdowns(page,scope){
   await ready(page);const panel=page.locator('.sync-history-panel');await panel.getByRole('button',{name:'다시 불러오기',exact:true}).waitFor();assert.equal(await panel.getByText('0건',{exact:true}).count(),0);await page.evaluate(()=>window.qa.fail=[]);await panel.getByRole('button',{name:'다시 불러오기',exact:true}).click();await ready(page);assert.equal(await panel.locator('tbody tr').count(),10);await panel.locator('tbody tr').first().click();await page.getByRole('dialog').waitFor();await page.getByRole('navigation',{name:'관리 항목',exact:true}).getByRole('button',{name:'푸시 알림',exact:true}).evaluate(el=>el.click());await page.getByRole('dialog').waitFor({state:'hidden'});await ready(page);const reads=await page.evaluate(()=>window.qa.reads.filter(r=>r.name==='syncHistory').length);await dataTab(page,'동기화 관리');await ready(page);assert.equal(await page.getByRole('dialog').count(),0);assert.ok(await page.evaluate(()=>window.qa.reads.filter(r=>r.name==='syncHistory').length)>reads);assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
  },{page:'data',tab:'sync',initial:{monitoring:true,syncOverview:true,fail:['syncHistory']}});
  for(const theme of ['light','dark'])await run(browser,`Automatic sync compact modal ${theme} shows only schedule, activation and confirmed health`,async page=>{
-  await ready(page);const automatic=page.locator('.automatic-sync-table'),opener=automatic.getByRole('button',{name:'실시간 경기 자동 동기화 정보',exact:true});assert.deepEqual(await automatic.locator('thead th').allTextContents(),['작업','예약 주기','현재 상태','최근 예약 실행']);assert.deepEqual(await automatic.locator('.sync-status-badge').allTextContents(),['정상','정상','—','정상']);assert.deepEqual(await automatic.locator('tbody tr').first().locator('.sync-schedule-tags .seed-badge__label').allTextContents(),['매분','약 7초마다']);
+  await ready(page);const automatic=page.locator('.automatic-sync-table'),opener=automatic.getByRole('button',{name:'실시간 경기 자동 동기화 정보',exact:true});assert.deepEqual(await automatic.locator('thead th').allTextContents(),['작업','예약 주기','현재 상태','최근 예약 실행']);assert.deepEqual(await automatic.locator('.sync-status-badge').allTextContents(),['정상','정상','—','—']);assert.deepEqual(await automatic.locator('tbody tr').first().locator('.sync-schedule-tags .seed-badge__label').allTextContents(),['매분','약 7초마다']);
   await opener.focus();await page.keyboard.press('Enter');let modal=page.getByRole('dialog',{name:'실시간 경기',exact:true});await modal.waitFor();await ready(page);assert.equal(await page.locator('.sync-detail-page').count(),0);assert.equal(await automatic.isVisible(),true);assert.deepEqual(await modal.locator('dt').allTextContents(),['예약 활성화','라인업 조회','경기 상태 조회','경기 중 조회']);assert.equal(await modal.locator('strong').count(),0);assert.equal(await modal.getByText('켜짐',{exact:true}).count(),1);assert.equal(await modal.locator('details,summary,.sync-technical-details,.sync-detail-records').count(),0);assert.equal(await modal.getByText('kickon-live-football-sync',{exact:true}).count(),0);await modal.getByText('현재 조회 대상 경기가 없어요',{exact:true}).waitFor();assert.deepEqual(await modal.getByRole('group',{name:'리그별 상태',exact:true}).locator('.sync-status-badge').allTextContents(),['정상','정상']);
   for(const width of [1440,390,320]){await page.setViewportSize({width,height:844});assert.equal(await modal.evaluate(el=>el.scrollWidth>el.clientWidth),false);assert.equal(await modal.evaluate(el=>el.scrollHeight>el.clientHeight),false);if(width!==320)await modal.screenshot({path:path.join(artifacts,`automatic-sync-compact-${theme}-${width}.png`)});}await page.setViewportSize({width:1440,height:1000});await page.keyboard.press('Escape');await modal.waitFor({state:'hidden'});assert.equal(await opener.evaluate(el=>el===document.activeElement),true);
   await automatic.getByRole('button',{name:'구단 선수단 자동 동기화 정보',exact:true}).click();modal=page.getByRole('dialog',{name:'구단 선수단',exact:true});await modal.waitFor();await modal.getByText('정상',{exact:true}).waitFor();assert.equal(await modal.locator('.sync-health-summary p').count(),1);await modal.getByText('매일 04시 10분',{exact:true}).waitFor();await closeDialog(page);
@@ -810,9 +917,9 @@ async function auditDropdowns(page,scope){
  for(const theme of ['light','dark'])await run(browser,`Automatic sync modal health ${theme} preserves real errors, league states and read retries`,async page=>{
   await ready(page);await page.clock.install();await dataTab(page,'동기화 관리');await ready(page);const automatic=page.locator('.automatic-sync-table'),row=automatic.locator('tbody tr').first();await row.click();const modal=page.getByRole('dialog',{name:'실시간 경기',exact:true}),lamp=modal.locator('.sync-health-summary .sync-status-badge');await modal.waitFor();
   for(const [mode,label,tone] of [['idle','정상','green'],['lineup','정상','green'],['live','정상','green'],['error','오류','red'],['stale','오류','red'],['paused','—','gray'],['off','—','gray']]){
-   await page.evaluate(mode=>window.qa.syncHealthMode=mode,mode);await page.clock.fastForward(15000);await lamp.getByText(label,{exact:true}).waitFor();assert.equal(await lamp.getAttribute('data-tone'),tone);assert.equal(await row.locator('.sync-status-badge').getAttribute('data-tone'),tone);assert.deepEqual(await modal.getByRole('group',{name:'리그별 상태',exact:true}).locator('.sync-status-badge').allTextContents(),mode==='off'?['—','—']:mode==='paused'?['—','정상']:['error','stale'].includes(mode)?['오류','정상']:['정상','정상']);
+   await page.evaluate(mode=>window.qa.syncHealthMode=mode,mode);await page.clock.fastForward(30000);await lamp.getByText(label,{exact:true}).waitFor();assert.equal(await lamp.getAttribute('data-tone'),tone);assert.equal(await row.locator('.sync-status-badge').getAttribute('data-tone'),tone);assert.deepEqual(await modal.getByRole('group',{name:'리그별 상태',exact:true}).locator('.sync-status-badge').allTextContents(),mode==='off'?['—','—']:mode==='paused'?['—','정상']:['error','stale'].includes(mode)?['오류','정상']:['정상','정상']);
   }
-  await page.evaluate(()=>{window.qa.syncHealthMode='live';window.qa.fail.push('syncHealth');});await page.clock.fastForward(15000);await lamp.getByText('—',{exact:true}).waitFor();assert.equal(await modal.getByText('정상',{exact:true}).count(),0);await page.evaluate(()=>window.qa.fail=[]);await modal.getByRole('button',{name:'다시 불러오기',exact:true}).click();await ready(page);await lamp.getByText('정상',{exact:true}).waitFor();await closeDialog(page);await dataTab(page,'구단 관리');await ready(page);const reads=await page.evaluate(()=>window.qa.reads.filter(r=>r.name==='syncHealth').length);await page.clock.fastForward(30000);assert.equal(await page.evaluate(()=>window.qa.reads.filter(r=>r.name==='syncHealth').length),reads);assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
+  await page.evaluate(()=>{window.qa.syncHealthMode='live';window.qa.fail.push('syncHealth');});await page.clock.fastForward(30000);await lamp.getByText('—',{exact:true}).waitFor();assert.equal(await modal.getByText('정상',{exact:true}).count(),0);await page.evaluate(()=>window.qa.fail=[]);await modal.getByRole('button',{name:'다시 불러오기',exact:true}).click();await ready(page);await lamp.getByText('정상',{exact:true}).waitFor();await closeDialog(page);await dataTab(page,'구단 관리');await ready(page);const reads=await page.evaluate(()=>window.qa.reads.filter(r=>r.name==='syncHealth').length);await page.clock.fastForward(30000);assert.equal(await page.evaluate(()=>window.qa.reads.filter(r=>r.name==='syncHealth').length),reads);assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
  },{page:'data',theme,initial:{monitoring:true,syncOverview:true}});
  for(const environment of ['development','production'])await run(browser,`Provider stats warning and projection error in ${environment}`,async page=>{
   await ready(page);
@@ -1037,6 +1144,18 @@ async function auditDropdowns(page,scope){
    await select(page,'리그','K리그 1');await page.screenshot({path:path.join(artifacts,`club-standings-${theme}.png`),fullPage:true});assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
   },{page:'data',theme,initial:{monitoring:true}});
  }
+ await run(browser,'Official membership invalid JSON shows a dismissible Toast inside the dialog',async page=>{
+  await page.getByRole('button',{name:'공식 소속 변경',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'공식 소속 변경',exact:true});
+  await dialog.getByLabel('확인 자료 붙여넣기',{exact:true}).fill('{');
+  await dialog.getByRole('button',{name:'변경 내용 확인',exact:true}).click();
+  const toast=dialog.locator('.app-toast');
+  await toast.getByRole('alert').filter({hasText:'선수단 확인 자료의 JSON 형식을 확인해 주세요'}).waitFor();
+  await toast.getByRole('button',{name:'알림 닫기',exact:true}).click();
+  await toast.waitFor({state:'hidden'});
+  assert.equal(await dialog.isVisible(),true);
+  assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
+ },{page:'data',tab:'teams',role:'super_admin',initial:{monitoring:true,environment:'production'}});
  await run(browser,'Club standings viewers can inspect full details without mutation controls',async page=>{
   await ready(page);await dataTab(page,'구단 관리');await ready(page);assert.equal(await page.getByRole('button',{name:/선수단 동기화$/}).count(),0);await page.getByRole('link',{name:'FC 서울 상세 보기',exact:true}).click();const detail=page.getByRole('region',{name:'구단 상세',exact:true});assert.equal(await page.getByRole('dialog').count(),0);await ready(page);await detail.getByRole('button',{name:'테스트 선수 0',exact:true}).click();const modal=page.getByRole('dialog',{name:'선수 정보',exact:true});await modal.waitFor();assert.equal(await modal.getByRole('button',{name:'선수 정보 수정',exact:true}).count(),0);await modal.getByRole('button',{name:'닫기',exact:true}).click();await modal.waitFor({state:'hidden'});await detail.getByRole('button',{name:'팀 정보',exact:true}).click();assert.equal(await detail.getByRole('button',{name:'팀 정보 수정',exact:true}).count(),0);assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
  },{page:'data',role:'viewer',initial:{monitoring:true}});

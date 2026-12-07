@@ -2,7 +2,7 @@ import {useState} from 'react';
 import {authClient} from '../auth/client';
 import {SEASON} from './model';
 import {applyOfficialMemberships,parseOfficialMemberships} from './official-memberships';
-import {Dialog} from './WorkspaceUI';
+import {Dialog,Feedback} from './WorkspaceUI';
 
 export function OfficialMembershipDialog({teamName,onClose,onSaved}:{teamName:(id:string)=>string;onClose:()=>void;onSaved:(message:string)=>void}){
   const [input,setInput]=useState('');
@@ -46,7 +46,7 @@ export function OfficialMembershipDialog({teamName,onClose,onSaved}:{teamName:(i
         <label>공식 선수단 확인 자료<input type="file" accept=".json,application/json" onChange={event=>{const file=event.target.files?.[0];if(file)void openFile(file);}}/></label>
         <label>확인 자료 붙여넣기<textarea rows={4} maxLength={150_000} spellCheck={false} value={input} onChange={event=>setInput(event.target.value)}/></label>
       </>}
-      {error?<p className="field-help" role="alert">{error}</p>:null}
+      <Feedback message={error}/>
       <div className="dialog-actions">
         {bundle?<><button type="button" className="secondary-button" disabled={pending} onClick={()=>{setBundle(null);setError('');}}>자료 수정</button>
           <button type="button" className="primary-button" disabled={pending} onClick={()=>void save()}>{pending?'반영 중':`${bundle.players.length}명 소속 반영`}</button></>:

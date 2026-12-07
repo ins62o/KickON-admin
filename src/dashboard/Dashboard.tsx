@@ -11,6 +11,7 @@ import { Toast } from "../components/Toast";
 import { parseProviderUsage, readDashboard, readProviderUsage, readRecordedProviderUsage, recordedUsageIsFresh, groupSyncRows, type DashboardData, type ProviderUsage } from "./data";
 import "./dashboard.css";
 import {WorkspacePageSkeleton} from "../management/WorkspaceSkeleton";
+import {Refresh} from "../management/WorkspaceUI";
 import type {SyncJob} from "../management/data";
 import "../management/workspace.css";
 
@@ -72,6 +73,7 @@ export function Dashboard({ admin, pending, error, signOut }: { admin: AdminIden
   const [provider, setProvider] = useState<{provider:ProviderUsage;failed:boolean}>();
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
+  const refresh=()=>{setLoading(true);setRevision(value=>value+1);};
   const [selectedSync,setSelectedSync]=useState<SyncJob|null>(null);
   if(page!=="dashboard"&&selectedSync)setSelectedSync(null);
   useEffect(() => {
@@ -119,7 +121,7 @@ export function Dashboard({ admin, pending, error, signOut }: { admin: AdminIden
     <div className="dashboard-shell">
       <AdminHeader admin={admin} page={page} onNavigate={navigate} pending={pending} signOut={signOut}/>
       <main ref={content} id="dashboard-main" tabIndex={-1} className="dashboard-main">
-        <div className="dashboard-title-row"><h1>{pages[page]}</h1></div>
+        <div className="dashboard-title-row"><h1>{pages[page]}</h1>{page==="dashboard"?<Refresh onClick={refresh} disabled={loading}/>:null}</div>
         {warning ? <Toast key={`${revision}:${warning}`} message={warning} /> : null}
         <div className="console-content">
         <div hidden={page !== "dashboard"}>

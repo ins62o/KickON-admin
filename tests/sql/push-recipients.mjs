@@ -68,7 +68,12 @@ for(const [n,status,targetStates] of [[100,'COMPLETED',['SUCCEEDED']],[101,'COMP
 await db.exec('set role authenticated');
 const filtered=async(result,page=1,query='')=>(await db.query('select public.get_admin_push_recipients($1,$2,$3,$4) as result',['match',query,page,result])).rows[0].result;
 const allRows=(await Promise.all([1,2,3].map(page=>filtered('all',page)))).flatMap(page=>page.rows);
-for(const [value,label] of [['success','발송 성공'],['failure','발송 실패'],['excluded','발송 제외'],['no_target','발송 대상 없음']]){
+const successes=allRows.filter(row=>row.succeeded>0).map(row=>row.id);
+const sent=await filtered('success');
+assert.equal(sent.total,successes.length);
+assert.deepEqual(sent.rows.map(row=>row.id),successes);
+assert.deepEqual((await filtered('success',2)).rows,[]);
+for(const [value,label] of [['failure','발송 실패'],['excluded','발송 제외'],['no_target','발송 대상 없음']]){
  const expected=allRows.filter(row=>pushRecipientStatus(row).label===label).map(row=>row.id);
  const first=await filtered(value);const second=await filtered(value,2);assert.equal(first.total,expected.length);
  assert.deepEqual([...first.rows,...second.rows].map(row=>row.id),expected);assert.ok(first.rows.length<=10);
