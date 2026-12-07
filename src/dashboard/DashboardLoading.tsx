@@ -2,13 +2,6 @@ import {LoadingSpinner} from "../components/LoadingSpinner";
 import {AdminHeader} from "./AdminHeader";
 import "./dashboard.css";
 
-export function DashboardJobsLoading(){
-  return <section id="sync" className="dashboard-panel sync-panel" aria-labelledby="sync-heading">
-    <div className="panel-heading"><h2 id="sync-heading">예약 작업</h2></div>
-    <LoadingSpinner label="예약 작업 불러오는 중"/>
-  </section>;
-}
-
 export function DashboardLoading(){
   return <div className="dashboard-screen"><div className="dashboard-shell">
     <AdminHeader admin={null}/>

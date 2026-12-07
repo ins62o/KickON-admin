@@ -115,6 +115,7 @@
     "src/management/team-detail.ts",
     "src/management/useResource.ts",
     "src/management/useSyncHealth.ts",
+    "src/management/useSyncHistory.ts",
     "src/theme.ts",
     "src/vite-env.d.ts",
     "seed-styles.ts",

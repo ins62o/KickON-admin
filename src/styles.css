@@ -93,6 +93,7 @@
 @source "./management/team-detail.ts";
 @source "./management/useResource.ts";
 @source "./management/useSyncHealth.ts";
+@source "./management/useSyncHistory.ts";
 @source "./theme.ts";
 @source "./vite-env.d.ts";
 

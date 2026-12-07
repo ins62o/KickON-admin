@@ -55,13 +55,16 @@ function ResourceChart({history,range,onRangeChange,loading,error,retry}:{histor
   </div>}
  </section>;
 }
-export function SystemWorkspace({active,revision,refresh,onCollectionObservation}:{active:boolean;revision:number;refresh:()=>void;onCollectionObservation:(observation:ResourceCollectionObservation|null)=>void}){
+export function SystemWorkspace({active,collect,revision,refresh,onCollectionObservation}:{active:boolean;collect:boolean;revision:number;refresh:()=>void;onCollectionObservation:(observation:ResourceCollectionObservation|null)=>void}){
+ const [started,setStarted]=useState(collect);
+ if(collect&&!started)setStarted(true);
  const [data,setData]=useState<MonitoringResponse|null>(null),[error,setError]=useState(''),[refreshing,setRefreshing]=useState(false);
  const [now,setNow]=useState(()=>Date.now());
  const [range,setRange]=useState<ResourceRange>('1h');
  const [actionMessage,setActionMessage]=useState('');
  const clearActionMessage=useCallback(()=>setActionMessage(''),[]);
  useEffect(()=>{
+  if(!started)return;
   let disposed=false,pending=false;
   const load=async()=>{
    if(pending)return;pending=true;setRefreshing(true);setNow(Date.now());
@@ -77,16 +80,17 @@ export function SystemWorkspace({active,revision,refresh,onCollectionObservation
   void load();const timer=setInterval(()=>{if(!document.hidden)void load();},60000);
   const visible=()=>{if(!document.hidden)void load();};document.addEventListener('visibilitychange',visible);
   return()=>{disposed=true;clearInterval(timer);document.removeEventListener('visibilitychange',visible);};
- },[revision,range,onCollectionObservation]);
+ },[started,revision,range,onCollectionObservation]);
  const current=data?.current;
  const stale=Boolean(error)||(current?now-Date.parse(current.observedAt)>resourceSampleStaleMs:false);
  const status=stale?'unreachable':current?.status??'unknown';
  const storagePlan=data?.storagePlan;
  const initialLoading=!data&&!error;
- return <div className="system-workspace"><div className="workspace-toolbar standalone system-heading"><div className="system-heading-title"><h2>서버 모니터링</h2><Badge tone={tone(status)}>{initialLoading?'연결 확인 중':statuses[status]}</Badge></div><div className="workspace-actions"><DatabaseRestartControl capability={data?.restart} now={now} onRequested={refresh} onMessage={setActionMessage}/><Refresh disabled={initialLoading||refreshing} onClick={refresh}/></div></div>
+ if(initialLoading)return active?<LoadingSpinner label="데이터 관리 불러오는 중" variant="page"/>:null;
+ return <div className="system-workspace"><div className="workspace-toolbar standalone system-heading"><div className="system-heading-title"><h2>서버 모니터링</h2><Badge tone={tone(status)}>{statuses[status]}</Badge></div><div className="workspace-actions"><DatabaseRestartControl capability={data?.restart} now={now} onRequested={refresh} onMessage={setActionMessage}/><Refresh disabled={refreshing} onClick={refresh}/></div></div>
   {error&&(!data||data.range===range)?<Empty error={error} retry={refresh}/>:null}
   {active&&(actionMessage||data?.historyError)?<Toast key={actionMessage||data?.historyError} message={actionMessage||data!.historyError!} onDismiss={actionMessage?clearActionMessage:undefined}/>:null}
-  {initialLoading?<LoadingSpinner label="서버 자원 불러오는 중"/>:data?<>
+  {data?<>
    <div className="system-resources" aria-label="Supabase 데이터베이스 서버 자원"><ResourceCard label="CPU" value={stale?null:current?.cpu??null} note={current?.cpuIssue?cpuIssues[current.cpuIssue]:'최근 5분 평균'}/><ResourceCard label="메모리" value={stale?null:current?.memory?.rate??null} usage={stale?null:current?.memory}/><ResourceCard label="DB 디스크" value={stale?null:current?.disk?.rate??null} usage={stale?null:current?.disk}/><ResourceCard label="DB 연결" value={stale?null:current?.connections?.rate??null} usage={stale?null:current?.connections}/></div>
    <div className="system-chart-link"><a className="quiet-button" href={data.dashboardUrl} target="_blank" rel="noreferrer">Supabase 지표 보기</a></div>
    <ResourceChart history={data.range===range?data.history:[]} range={range} onRangeChange={setRange} loading={data.range!==range&&!error} error={data.range!==range?error:''} retry={refresh}/>

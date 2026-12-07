@@ -1,9 +1,8 @@
-import {useCallback,useRef,useState} from 'react';
+import {useRef,useState} from 'react';
 import {adminApiUrl} from '../auth/api';
 import {authClient,authEnvironment} from '../auth/client';
 import type {AdminRole} from '../auth/policy';
 import {SpinnerIcon} from '../components/LoadingSpinner';
-import {readSyncHistory} from './data';
 import {leagueLabel} from './model';
 import {canWrite} from './permissions';
 import {PostMatchEvidence} from './PostMatchEvidence';
@@ -11,7 +10,7 @@ import {parsePostMatchRetryReceipt,postMatchRetryOutcome,type PostMatchRetryRece
 import type {SyncHealth,SyncLight} from './sync-health';
 import {syncHistoryFamily} from './sync-history';
 import {syncMessage,type CronJob} from './sync-model';
-import {useResource} from './useResource';
+import type {usePostMatchHistory} from './useSyncHistory';
 import {Badge,Feedback} from './WorkspaceUI';
 
 const retryLabels={
@@ -25,10 +24,11 @@ const retryLabels={
 };
 const leagueRetryLabels={...retryLabels,not_queued:'미접수'};
 
-export function PostMatchIncident({job,health,healthError,status,role,pending,onPending,onRefresh}:{
+export function PostMatchIncident({job,health,healthError,history,status,role,pending,onPending,onRefresh}:{
  job:CronJob;
  health:SyncHealth|null;
  healthError:string;
+ history:ReturnType<typeof usePostMatchHistory>;
  status:SyncLight;
  role:AdminRole;
  pending:boolean;
@@ -40,9 +40,6 @@ export function PostMatchIncident({job,health,healthError,status,role,pending,on
  const [goalRepair,setGoalRepair]=useState<'idle'|'ready'|'checking'|'unknown'|'complete'>('idle');
  const goalRequestId=useRef<string|null>(null);
  const inFlight=useRef(false);
- const checkedAt=health?.checked_at;
- const loadHistory=useCallback(()=>{void checkedAt;return readSyncHistory('post-match',1);},[checkedAt]);
- const history=useResource(loadHistory,true);
  const healthyRead=healthError?null:health;
  const goalIssues=healthyRead?.maintenance.filter(issue=>issue.kind==='post_match'&&issue.reason_code==='GOAL_EVENTS_INCOMPLETE')??[];
  const hasGoalIssue=goalIssues.length>0||healthyRead?.states.some(state=>state.last_error==='GOAL_EVENTS_INCOMPLETE'&&syncHistoryFamily(state.sync_key)==='post-match');

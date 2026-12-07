@@ -53,6 +53,7 @@ function TeamMembershipCounts({catalogue,members}:{catalogue:Catalogue;members:M
 }
 export function UsersWorkspace({active=true}:{active?:boolean}){
   const catalogue=useResource(readCatalogue),members=useResource(readMembers),activity=useResource(readMemberActivity);
+  const [initialSettled,setInitialSettled]=useState(false);
   const [team,setTeam]=useState("all"),[query,setQuery]=useState(""),[page,setPage]=useState(1),[selected,setSelected]=useState<Member|null>(null);
   const [sort,setSort]=useState<MemberSort|null>(null);
   const [showTeamMembership,setShowTeamMembership]=useState(false);
@@ -67,6 +68,10 @@ export function UsersWorkspace({active=true}:{active?:boolean}){
   const leagueCount=(league:string)=>members.data&&catalogue.data?filterMembers(members.data,standings,league,"all","").length:null;
   if(!active&&selected)setSelected(null);
   if(!active&&showTeamMembership)setShowTeamMembership(false);
+  if(!initialSettled){
+    if(loading)return <LoadingSpinner label="사용자 목록 불러오는 중" variant="page"/>;
+    setInitialSettled(true);
+  }
   return <UsersWorkspaceFrame
     counts={statsLoading?undefined:[members.data?.length??null,leagueCount("kleague"),leagueCount("kleague2")]}
     controls={<>

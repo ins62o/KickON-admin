@@ -20,10 +20,12 @@ export function TeamDetailPage({team:initialTeam,league:initialLeague,standing,w
  const titleRef=useRef<HTMLHeadingElement>(null),pageRef=useRef<HTMLElement>(null);
  useEffect(()=>{const opener=document.activeElement;return()=>{if(opener instanceof HTMLElement&&opener.isConnected)opener.focus();};},[]);
  const [team,setTeam]=useState(initialTeam),[tab,setTab]=useState('players'),[player,setPlayer]=useState<TeamPlayer|null>(null),[editing,setEditing]=useState(false),[pending,setPending]=useState(false),[message,setMessage]=useState(''),[query,setQuery]=useState(''),[position,setPosition]=useState('all'),[reviewOnly,setReviewOnly]=useState(false);
- useEffect(()=>{titleRef.current?.focus({preventScroll:true});window.scrollTo(0,0);},[]);
+ const load=useCallback(()=>readTeamPlayers(team.id,league),[team.id,league]),roster=useResource(load);
+ const [ready,setReady]=useState(false);
+ if(!ready&&!roster.loading)setReady(true);
+ useEffect(()=>{if(ready){titleRef.current?.focus({preventScroll:true});window.scrollTo(0,0);}},[ready]);
  const pageTitle=team.name;
  useEffect(()=>{const previous=document.title;document.title=`KICKON | ${pageTitle}`;return()=>{document.title=previous;};},[pageTitle]);
- const load=useCallback(()=>readTeamPlayers(team.id,league),[team.id,league]),roster=useResource(load);
  const allowed=writable&&(league==='kleague'||league==='kleague2');
  const missingNames=(roster.data??[]).filter(needsKoreanName);
  const rank=standing?.rank;
@@ -37,6 +39,7 @@ export function TeamDetailPage({team:initialTeam,league:initialLeague,standing,w
  };
  const closePlayer=()=>{const key=player?`${player.league_id}:${player.player_id}`:'';setPlayer(null);requestAnimationFrame(()=>{const button=[...(pageRef.current?.querySelectorAll<HTMLButtonElement>('[data-player-key]')??[])].find(item=>item.dataset.playerKey===key);(button??titleRef.current)?.focus({preventScroll:true});});};
  const reset=()=>{setEditing(false);setMessage('');};
+ if(!ready)return <LoadingSpinner label="데이터 관리 불러오는 중" variant="page"/>;
  return <section ref={pageRef} className="workspace-panel team-detail-page" aria-label="구단 상세"><header className="club-page-header"><a className="club-back-button" aria-label="이전" title="이전" href={listHref} aria-disabled={pending||undefined} onClick={event=>{if(pending){event.preventDefault();return;}if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();onBack();}}><ChevronLeft size={24} aria-hidden="true"/></a><h2 ref={titleRef} tabIndex={-1}>구단 정보</h2></header>
 
    <div className="club-detail-heading"><TeamMark team={team}/><div><h3>{team.name}</h3><Badge>{leagueLabel(league)}</Badge></div><div className="club-current-rank"><span>현재 순위</span><strong aria-label={rank&&Number.isInteger(rank)&&rank>0?undefined:'순위 미확인'}>{rank&&Number.isInteger(rank)&&rank>0?`${rank.toLocaleString('ko-KR')}위`:'—'}</strong></div></div>

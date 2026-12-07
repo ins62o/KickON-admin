@@ -1,5 +1,6 @@
 import {useState,type FormEvent} from 'react';
 import {CustomSelect} from '../components/CustomSelect';
+import {LoadingSpinner} from '../components/LoadingSpinner';
 import {mutate,type Fixture,type Stadium} from './data';
 import {fixtureDateLabel,fixtureKickoffValue,fixtureScore,stadiumName,stadiumOptions} from './fixture-schedule';
 import {FixtureStatusBadge} from './FixtureStatusBadge';
@@ -9,7 +10,7 @@ import {TeamMark} from './TeamMark';
 import {Info,SaveButton} from './TeamDetailUI';
 import {Dialog,Feedback} from './WorkspaceUI';
 
-export function FixtureDetailDialog({fixture,teams,stadiums,writable,stadiumsAvailable,onSaved,onClose}:{fixture:Fixture;teams:Team[];stadiums:Stadium[];writable:boolean;stadiumsAvailable:boolean;onSaved:()=>void;onClose:()=>void}){
+export function FixtureDetailDialog({fixture,teams,stadiums,writable,stadiumsLoading,stadiumsAvailable,onSaved,onClose}:{fixture:Fixture;teams:Team[];stadiums:Stadium[];writable:boolean;stadiumsLoading:boolean;stadiumsAvailable:boolean;onSaved:()=>void;onClose:()=>void}){
  const [editing,setEditing]=useState(false),[pending,setPending]=useState(false),[message,setMessage]=useState(''),[stadiumId,setStadiumId]=useState(fixture.stadium_id);
  const stadium=stadiums.find(item=>item.id===fixture.stadium_id);
  const score=fixtureScore(fixture);
@@ -24,6 +25,7 @@ export function FixtureDetailDialog({fixture,teams,stadiums,writable,stadiumsAva
   }catch(error){setMessage(error instanceof Error?error.message:'일정을 변경하지 못했어요');}finally{setPending(false);}
  };
  return <Dialog title="경기 일정 정보" className="fixture-detail-dialog" pending={pending} onClose={onClose}>
+  {stadiumsLoading?<LoadingSpinner label="경기 일정 정보 불러오는 중"/>:<>
   <div className="fixture-matchup">{team(fixture.home_team_id)}<strong className={score===null?'fixture-matchup-versus':'fixture-matchup-score'}>{score??'VS'}</strong>{team(fixture.away_team_id,true)}</div>
   {editing?<form className="workspace-form" noValidate onSubmit={event=>void save(event)}>
    <FixtureKickoffField value={fixture.kickoff_at} disabled={pending}/>
@@ -34,6 +36,7 @@ export function FixtureDetailDialog({fixture,teams,stadiums,writable,stadiumsAva
     ['리그',leagueLabel(fixture.league_id)],['라운드',fixture.round==null?null:`${fixture.round}라운드`],['경기 시간',fixtureDateLabel(fixture.kickoff_at)],['상태',<FixtureStatusBadge status={fixture.status}/>],['경기장',stadium?stadiumName(stadium):stadiumsAvailable?'미정':'경기장 확인 필요'],
    ]}/>
    {writable?<div className="dialog-actions"><button type="button" className="primary-button" disabled={!stadiumsAvailable} onClick={()=>{setStadiumId(fixture.stadium_id);setMessage('');setEditing(true);}}>일정 수정</button></div>:null}
+  </>}
   </>}
   <Feedback message={message}/>
  </Dialog>;

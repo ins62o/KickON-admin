@@ -20,6 +20,10 @@ import {AppReleaseManager} from './AppReleaseManager';
 const statusNames:Record<string,string>={VISIBLE:"게시 중",HIDDEN:"숨김",RECEIVED:"접수",IN_PROGRESS:"처리 중",ANSWERED:"답변 완료",CLOSED:"종료",...reportStatuses};
 const categories:Record<string,string>={APP_ERROR:"앱 오류",DATA_ERROR:"데이터 오류",ACCOUNT:"계정",NOTIFICATION:"알림",ATTENDANCE:"직관",COMMUNITY:"커뮤니티",SUGGESTION:"서비스 제안",OTHER:"기타"};
 const filters={notices:["VISIBLE","HIDDEN"],inquiries:["RECEIVED","ANSWERED"],reports:Object.keys(reportStatuses)};
+const loadingLabels:Record<Exclude<OperationTab,"marketing">,string>={
+  community:"커뮤니티 불러오는 중",attendances:"직관 인증 목록 불러오는 중",notices:"공지사항 불러오는 중",
+  inquiries:"문의 접수 내역 불러오는 중",reports:"신고 접수 내역 불러오는 중","app-updates":"앱 업데이트 설정 불러오는 중",
+};
 function NoticeForm({teams,standings,pending,onSubmit}:{teams:Team[];standings:Standing[];pending:boolean;onSubmit:(event:FormEvent<HTMLFormElement>)=>void}){
   const [board,setBoard]=useState("LEAGUE"),[teamId,setTeamId]=useState("");
   const teamOptions=[{value:"",label:"선택 안 함"},...["kleague","kleague2",null].flatMap(id=>teams.filter(team=>teamLeague(standings,team.id)===id).sort((a,b)=>a.name.localeCompare(b.name,"ko")).map(team=>({value:team.id,label:team.name,group:leagueLabel(id),icon:<TeamMark team={team}/>})))];
@@ -42,12 +46,19 @@ function InquiryReplyForm({inquiry,pending,onSubmit}:{inquiry:InboxRow;pending:b
 export function OperationsWorkspace({admin,tab,onTabChange}:{admin:AdminIdentity;tab:OperationTab;onTabChange:(tab:OperationTab)=>void}){
   const [status,setStatus]=useState("all"),[query,setQuery]=useState(""),[page,setPage]=useState(1),[selected,setSelected]=useState<InboxRow|null>(null),[compose,setCompose]=useState(false),[pending,setPending]=useState(false),[message,setMessage]=useState("");
   const [previousTab,setPreviousTab]=useState(tab);
+  const [readyTab,setReadyTab]=useState<OperationTab|null>(null),[countsSettled,setCountsSettled]=useState(false);
   // Browser history also changes tabs without going through changeTab.
-  if(previousTab!==tab){setPreviousTab(tab);setStatus("all");setQuery("");setPage(1);setSelected(null);setCompose(false);setMessage("");}
+  if(previousTab!==tab){setPreviousTab(tab);setReadyTab(null);setStatus("all");setQuery("");setPage(1);setSelected(null);setCompose(false);setMessage("");}
   const counts=useResource(readOperationCounts),catalogue=useResource(readCatalogue);
   const kind=(tab==="notices"||tab==="reports"?tab:"inquiries") as InboxKind;
-  const loader=useCallback(()=>tab==="notices"||tab==="inquiries"||tab==="reports"?readInbox(kind,status,page,query):Promise.resolve({rows:[] as InboxRow[],total:0}),[tab,kind,status,page,query]);
+  const isInbox=tab==="notices"||tab==="inquiries"||tab==="reports";
+  const loader=useCallback(()=>isInbox?readInbox(kind,status,page,query):Promise.resolve({rows:[] as InboxRow[],total:0}),[isInbox,kind,status,page,query]);
   const inbox=useResource(loader);
+  const markTabReady=useCallback(()=>setReadyTab(tab),[tab]);
+  const needsClubNames=tab==="notices"&&inbox.data?.rows.some(row=>row.board==="TEAM"&&row.team_id);
+  if(!countsSettled&&!counts.loading)setCountsSettled(true);
+  if(isInbox&&readyTab!==tab&&!inbox.loading&&(!needsClubNames||!catalogue.loading))setReadyTab(tab);
+  const contentReady=tab==="marketing"||countsSettled&&readyTab===tab;
   const writable=canWrite(admin.role,kind==="inquiries"?"support":"moderation");
   const changeTab=(value:string)=>{onTabChange(value as OperationTab);setStatus("all");setPage(1);setQuery("");setSelected(null);};
   const submit=async(event:FormEvent<HTMLFormElement>)=>{
@@ -79,9 +90,11 @@ export function OperationsWorkspace({admin,tab,onTabChange}:{admin:AdminIdentity
     }catch(error){setMessage(error instanceof Error?error.message:"변경하지 못했어요");}finally{setPending(false);}
   };
   const countsLoading=counts.loading&&!counts.data;
-  return <div className="management-workspace"><div className="workspace-stats three"><Stat loading={countsLoading} label="게시 중인 공지" value={counts.data?.[0]??null} unit="건" onClick={()=>changeTab("notices")}/><Stat loading={countsLoading} label="답변 대기 문의" value={counts.data?.[1]??null} unit="건" onClick={()=>changeTab("inquiries")}/><Stat loading={countsLoading} label="확인할 신고" value={counts.data?.[2]??null} unit="건" onClick={()=>changeTab("reports")}/></div>
+  return <div className="management-workspace"><div hidden={!contentReady||!countsSettled}><div className="workspace-stats three"><Stat loading={countsLoading} label="게시 중인 공지" value={counts.data?.[0]??null} unit="건" onClick={()=>changeTab("notices")}/><Stat loading={countsLoading} label="답변 대기 문의" value={counts.data?.[1]??null} unit="건" onClick={()=>changeTab("inquiries")}/><Stat loading={countsLoading} label="확인할 신고" value={counts.data?.[2]??null} unit="건" onClick={()=>changeTab("reports")}/></div></div>
     <WorkspaceTabs mobileSelect value={tab} onChange={changeTab} items={[{value:"community",label:"커뮤니티"},{value:"attendances",label:"직관 인증"},{value:"marketing",label:"매치데이"},{value:"notices",label:"공지사항"},{value:"inquiries",label:"1:1 문의"},{value:"reports",label:"신고 접수"},{value:"app-updates",label:"앱 업데이트"}]}>
-    {tab==="community"||tab==="attendances"?<ActivityWorkspace key={tab} kind={tab}/>:tab==="marketing"?<MarketingStudio/>:tab==='app-updates'?<AppReleaseManager admin={admin}/>:<section className={`workspace-panel${kind==="notices"?" notices-workspace":""}`}>
+    {!contentReady?<LoadingSpinner label={loadingLabels[tab]} variant="page"/>:null}
+    <div hidden={!contentReady}>
+    {tab==="community"||tab==="attendances"?<ActivityWorkspace key={tab} kind={tab} onLoadSettled={markTabReady}/>:tab==="marketing"?<MarketingStudio/>:tab==='app-updates'?<AppReleaseManager admin={admin} onLoadSettled={markTabReady}/>:<section className={`workspace-panel${kind==="notices"?" notices-workspace":""}`}>
       <div className="workspace-toolbar">
         <h2>{kind==="notices"?<>공지사항 {inbox.data?<span className="inline-count">{inbox.data.total.toLocaleString("ko-KR")}건</span>:null}</>:kind==="inquiries"?"문의 접수 내역":"신고 접수 내역"}</h2>
         <div className="workspace-tools">
@@ -93,7 +106,7 @@ export function OperationsWorkspace({admin,tab,onTabChange}:{admin:AdminIdentity
           {kind==="notices"&&writable?<ActionButton variant="brandSolid" size="small" type="button" onClick={()=>setCompose(true)}>공지 작성</ActionButton>:null}
         </div>:null}
       </div>
-    {inbox.loading?<LoadingSpinner label={kind==="notices"?"공지사항 불러오는 중":kind==="inquiries"?"문의 접수 내역 불러오는 중":"신고 접수 내역 불러오는 중"}/>:inbox.error?<Empty error={inbox.error} retry={inbox.reload}/>:<>
+    {inbox.loading?<LoadingSpinner label={loadingLabels[kind]}/>:inbox.error?<Empty error={inbox.error} retry={inbox.reload}/>:<>
       <div className="workspace-table-wrap">
         <table className={`workspace-table inbox-table${kind==="notices"?" notice-table":""}`}>
           <thead><tr>
@@ -120,6 +133,7 @@ export function OperationsWorkspace({admin,tab,onTabChange}:{admin:AdminIdentity
       {kind==="notices"?<NumberedPager page={page} total={inbox.data?.total??0} onChange={setPage}/>:<Pager page={page} total={inbox.data?.total??0} onChange={setPage}/>}
     </>}
     </section>}
+    </div>
     </WorkspaceTabs>
     {compose?<Dialog title="공지사항 작성" pending={pending} onClose={()=>setCompose(false)}><NoticeForm teams={catalogue.data?.teams??[]} standings={catalogue.data?.standings??[]} pending={pending} onSubmit={submit}/></Dialog>:null}
     {selected?<Dialog title={kind==="inquiries"?"문의 답변":kind==="reports"?"신고 처리":"공지사항"} pending={pending} onClose={()=>setSelected(null)}>{kind==="notices"?<NoticeDetails key={selected.id} notice={selected} writable={writable} pending={pending} onSubmit={submit}/>:kind==="reports"?<ReportDetails key={selected.id} reportId={selected.id} teams={catalogue.data?.teams??[]} writable={writable} pending={pending} onSubmit={submit}/>:<><div className="inbox-detail"><div className="inquiry-detail-meta"><Badge>{dateLabel(selected.created_at,true)}</Badge><InquirySender key={selected.id} inquiryId={selected.id}/></div><h3>{selected.title||selected.subject||reasons[selected.reason??""]||"신고 내용"}</h3><p>{selected.content||selected.details||"추가 내용 없음"}</p></div>

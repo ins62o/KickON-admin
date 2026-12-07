@@ -59,7 +59,7 @@ test('live provider measurements use the authenticated server and preserve measu
 test('unavailable live reads fall back to actual observations without inventing a reset', async () => {
   const {readProviderUsage}=await import('../src/dashboard/data.ts');
   let recordedAt=new Date().toISOString();
-  const query={eq(){return this;},order(){return this;},async limit(){return {data:[{observed_at:recordedAt,requested_entity:'Fixture',remaining:1991,resets_in_seconds:60}],error:null};}};
+  const query={abortSignal(){return this;},eq(){return this;},order(){return this;},async limit(){return {data:[{observed_at:recordedAt,requested_entity:'Fixture',remaining:1991,resets_in_seconds:60}],error:null};}};
   const client={auth:{getSession:async()=>({data:{session:{access_token:'admin-session'}},error:null})},rpc:()=>query};
   const fail=async()=>Response.json({error:'unavailable'},{status:503});
   assert.equal((await readProviderUsage(client as never,2000,'development',fail)).provider.used,9);
@@ -71,7 +71,7 @@ test('unavailable live reads fall back to actual observations without inventing 
 test('missing provider configuration is surfaced after recorded quota expires but fresh records remain usable',async()=>{
   const {readProviderUsage}=await import('../src/dashboard/data.ts');
   let recordedAt=new Date(Date.now()-120000).toISOString();
-  const query={eq(){return this;},order(){return this;},async limit(){return {data:[{observed_at:recordedAt,requested_entity:'Fixture',remaining:1990,resets_in_seconds:60}],error:null};}};
+  const query={abortSignal(){return this;},eq(){return this;},order(){return this;},async limit(){return {data:[{observed_at:recordedAt,requested_entity:'Fixture',remaining:1990,resets_in_seconds:60}],error:null};}};
   const client={auth:{getSession:async()=>({data:{session:{access_token:'admin-session'}},error:null})},rpc:()=>query};
   const unconfigured=async()=>Response.json({code:'PROVIDER_USAGE_NOT_CONFIGURED',error:'설정 필요'},{status:503});
   const expired=await readProviderUsage(client as never,2000,'production',unconfigured);
@@ -87,7 +87,7 @@ test('recorded usage is read first and only a record older than a minute needs a
   const {readRecordedProviderUsage,recordedUsageIsFresh}=await import('../src/dashboard/data.ts');
   const now=Date.parse('2026-11-22T03:00:00Z');
   let observedAt=new Date(now-20_000).toISOString();
-  const query={eq(){return this;},order(){return this;},async limit(){return {data:[{observed_at:observedAt,requested_entity:'Fixture',remaining:1990,resets_in_seconds:600}],error:null};}};
+  const query={abortSignal(){return this;},eq(){return this;},order(){return this;},async limit(){return {data:[{observed_at:observedAt,requested_entity:'Fixture',remaining:1990,resets_in_seconds:600}],error:null};}};
   const client={rpc:()=>query};
   const fresh=await readRecordedProviderUsage(client as never,2000,now);
   assert.equal(fresh.provider.used,10);assert.equal(fresh.observedAt,observedAt);assert.equal(recordedUsageIsFresh(fresh.observedAt,now),true);
@@ -121,7 +121,10 @@ test('the dashboard reads its cards without the provider check or legacy sync ta
   };
   const client={
     auth:{getSession:async()=>{calls.push('provider-session');return {data:{session:null},error:null};}},
-    rpc:async(name:string)=>{calls.push(name);return {data:responses[name],error:null};},
+    rpc:(name:string)=>{calls.push(name);return {abortSignal:async(signal:AbortSignal)=>{
+      assert.equal(signal.aborted,false);
+      return {data:responses[name],error:null};
+    }};},
     from:(name:string)=>{tables.push(name);throw Error('unexpected table read');},
   };
   const result=await readDashboard(client as never,2000,'production',{provider:false});

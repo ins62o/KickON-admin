@@ -4,9 +4,13 @@ const fixtureDate='2026-10-19T00:00:00Z';
 function installAuth(){
   const today='2026-10-19';
   window.qa={reads:[],writes:[],fail:[],delay:0,...window.qaInitial};
+  const heldReads=new Map((window.qaInitial?.heldReads??[]).map(name=>[name,Promise.withResolvers()]));
+  window.qa.waitForRead=name=>heldReads.get(name)?.promise;
+  window.qa.releaseRead=name=>heldReads.get(name)?.resolve();
+  window.qa.settledReads=[];
   const rpcData={admin_get_dashboard_summary:{totalProfiles:20,failedSyncCount:1,syncAvailable:true},admin_get_dashboard_metrics:{posts:123,attendances:42,openInquiries:2},admin_get_active_user_trend:{today,trackingStartedOn:'2026-09-01',daily:Array.from({length:30},(_,i)=>({date:new Date(Date.parse(today)-(29-i)*86400000).toISOString().slice(0,10),dau:12+i,mau:80+i*3}))}};
-  const query=(name,data)=>{const q={eq(){return q},order(){return q},limit(){return q},select(){return q},async then(resolve,reject){window.qa.reads.push({name});await new Promise(r=>setTimeout(r,window.qa.delay));const result=window.qa.fail.includes(name)?{data:null,error:{message:'QA unavailable'}}:{data:typeof data==='function'?data():data,error:null};return Promise.resolve(result).then(resolve,reject)}};return q};
-  return {auth:{getSession:async()=>({data:{session:window.qa.monitoring?{access_token:'local-qa-token'}:null},error:null})},rpc(name){return query(name,name==='get_admin_provider_usage'?()=>[{requested_entity:'Fixture',observed_at:new Date().toISOString(),remaining:1200,resets_in_seconds:600}]:rpcData[name])},from(){return query('sync',[{sync_key:'live-fixtures',last_attempted_at:'2026-10-19T00:01:00Z',last_succeeded_at:'2026-10-19T00:01:00Z',last_error:null},{sync_key:'team-squad',last_attempted_at:'2026-10-19T00:02:00Z',last_succeeded_at:null,last_error:'QA sync error'}])}};
+  const query=(name,data)=>{const q={eq(){return q},order(){return q},limit(){return q},select(){return q},abortSignal(){return q},async then(resolve,reject){window.qa.reads.push({name});await window.qa.waitForRead(name);await new Promise(r=>setTimeout(r,window.qa.delay));const result=window.qa.fail.includes(name)?{data:null,error:{message:'QA unavailable'}}:{data:typeof data==='function'?data():data,error:null};window.qa.settledReads.push(name);return Promise.resolve(result).then(resolve,reject)}};return q};
+  return {auth:{getSession:async()=>({data:{session:window.qa.monitoring?{access_token:'local-qa-token'}:null},error:null})},rpc(name){return query(name,name==='get_admin_provider_usage'?()=>window.qa.providerEmpty?[]:[{requested_entity:'Fixture',observed_at:new Date().toISOString(),remaining:1200,resets_in_seconds:600}]:rpcData[name])},from(){return query('sync',[{sync_key:'live-fixtures',last_attempted_at:'2026-10-19T00:01:00Z',last_succeeded_at:'2026-10-19T00:01:00Z',last_error:null},{sync_key:'team-squad',last_attempted_at:'2026-10-19T00:02:00Z',last_succeeded_at:null,last_error:'QA sync error'}])}};
 }
 function installManagement(editors,date){
   const appReleases=[{platform:'android',version:'1.0.9',enabled:true,updated_at:date},...(window.qaInitial?.unregisteredRelease?[]:[{platform:'ios',version:'1.0.8',enabled:false,updated_at:date}])],releaseHistory=[];
@@ -33,7 +37,7 @@ function installManagement(editors,date){
       context:index===3?'경기장 미확인':'서울월드컵경기장',
     })));
   }
-  async function read(name,value,args){window.qa.reads.push({name,args});await new Promise(r=>setTimeout(r,window.qa.readDelays?.[args?.phase]??window.qa.delay));if(window.qa.fail.includes(name))throw new Error('QA 정보를 불러오지 못했어요 다시 시도해 주세요');return structuredClone(value)}
+  async function read(name,value,args){window.qa.reads.push({name,args});await window.qa.waitForRead(name);await new Promise(r=>setTimeout(r,window.qa.readDelays?.[args?.phase]??window.qa.delay));window.qa.settledReads.push(name);if(window.qa.fail.includes(name))throw new Error('QA 정보를 불러오지 못했어요 다시 시도해 주세요');return structuredClone(value)}
   async function write(name,args){if(window.qa.fail.includes(name))throw new Error('QA 저장에 실패했어요');window.qa.writes.push({name,args});return true}
   const pagedCronJobs=Array.from({length:13},(_,i)=>({job_id:100+i,job_name:`kickon-team-${i<11?'metrics':'squad'}-${i}`,schedule:'* * * * *',active:true,last_status:'succeeded',last_started_at:date,last_finished_at:date,last_message:null,failure_count_24h:0}));
   const pagedSyncJobs=Array.from({length:23},(_,i)=>({sync_key:`team-${i<12?'metrics':'squad'}:2026:kleague:page-${i}`,season:2026,league_id:'kleague',last_attempted_at:date,last_succeeded_at:date,last_error:null}));

@@ -1,4 +1,4 @@
-import {useState,type FormEvent} from 'react';
+import {useEffect,useState,type FormEvent} from 'react';
 import {ActionButton} from '@seed-design/react';
 import {LoadingSpinner} from '../components/LoadingSpinner';
 import type {AdminIdentity} from '../auth/policy';
@@ -46,8 +46,9 @@ function ReleaseHistory(){
   </table></div><Pager page={page} total={history.data.length} pageSize={5} onChange={setPage}/></>;
 }
 
-export function AppReleaseManager({admin}:{admin:AdminIdentity}){
+export function AppReleaseManager({admin,onLoadSettled}:{admin:AdminIdentity;onLoadSettled:()=>void}){
   const releases=useResource(readAppReleases,true),[message,setMessage]=useState(''),[revision,setRevision]=useState(0),[historyOpen,setHistoryOpen]=useState(false);
+  useEffect(()=>{if(!releases.loading)onLoadSettled();},[releases.loading,onLoadSettled]);
   const canEdit=admin.role==='admin'||admin.role==='super_admin';
   const reload=()=>{releases.reload();setRevision(value=>value+1);};
   return <section className="workspace-panel app-release-panel"><div className="workspace-toolbar app-release-heading"><h2>앱 업데이트</h2><Refresh onClick={reload} disabled={releases.loading}/></div>

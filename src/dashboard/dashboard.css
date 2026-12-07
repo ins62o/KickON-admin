@@ -113,9 +113,7 @@
 .dashboard-cron-job:has(:focus-visible) { outline:2px solid var(--admin-focus); outline-offset:-2px; }
 .dashboard-cron-job-name .sync-row-trigger { display:block; min-height:0; font-size:14px; font-weight:650; line-height:1.4; overflow-wrap:anywhere; }
 .dashboard-cron-job-name button::after { content:""; position:absolute; inset:0; border-radius:inherit; }
-.dashboard-cron-schedule,.dashboard-cron-time { color:var(--admin-muted); font-size:12px; }
-.dashboard-cron-schedule { margin-top:2px; overflow-wrap:anywhere; }
-.dashboard-cron-time { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.dashboard-cron-time { color:var(--admin-muted); font-size:12px; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .dashboard-cron-status .seed-badge__root { max-width:100%; }
 .dashboard-cron-status .seed-badge__label { white-space:normal; }
 .sync-timestamp { display:inline-flex; align-items:baseline; gap:var(--space-1); }

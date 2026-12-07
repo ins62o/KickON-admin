@@ -1,8 +1,7 @@
 import {LoadingSpinner} from '../components/LoadingSpinner';
-import {useCallback,useState} from 'react';
+import {useState} from 'react';
 import {CustomSelect} from '../components/CustomSelect';
-import {readSyncHistory} from './data';
-import {useResource} from './useResource';
+import type {useSyncHistory} from './useSyncHistory';
 import {historySources,syncHistoryFamily,syncHistoryResult,syncHistoryFinishedAt,type SyncHistoryRow} from './sync-history';
 import {syncTask,syncMessage,syncScopeLabel,type CronJob} from './sync-model';
 import {fixtureDateLabel} from './fixture-schedule';
@@ -16,11 +15,10 @@ function scope(row:SyncHistoryRow,teams:Team[]){
  const label=syncScopeLabel({sync_key:row.job_key,season:row.season,league_id:row.league_id,last_attempted_at:row.started_at,last_succeeded_at:row.last_succeeded_at,last_error:row.message},teams);
  return row.source==='schedule'?'—':label+(team&&!label.endsWith(team.name)?` · ${team.name}`:'');
 }
-export function SyncHistoryPanel({active,jobs,teams,revision}:{active:boolean;jobs:CronJob[];teams:Team[];revision:number}){
- const [task,setTask]=useState(''),[page,setPage]=useState(1),[selected,setSelected]=useState<SyncHistoryRow|null>(null);
+export function SyncHistoryPanel({active,jobs,teams,history}:{active:boolean;jobs:CronJob[];teams:Team[];history:ReturnType<typeof useSyncHistory>}){
+ const [selected,setSelected]=useState<SyncHistoryRow|null>(null);
  if(!active&&selected)setSelected(null);
- const load=useCallback(()=>{void revision;return active?readSyncHistory(task,page):Promise.resolve(null);},[active,task,page,revision]);
- const history=useResource(load);
+ const {task,setTask,page,setPage}=history;
  const options=[{value:'',label:'전체 작업'},...Array.from(new Map(jobs.map(job=>{const family=syncHistoryFamily(job.job_name);return [family,{value:family,label:family==='squad'?'구단 선수단 · 재시도':syncTask(job.job_name).name}];})).values())];
  const result=selected?syncHistoryResult(selected):null;
  return <section className="workspace-panel sync-history-panel"><div className="workspace-toolbar"><h2>자동 동기화 실행 내역</h2><div className="workspace-tools"><span className="season-label">최근 7일</span><CustomSelect label="내역 작업" value={task} options={options} onChange={value=>{setTask(value);setPage(1);setSelected(null);}}/></div></div>

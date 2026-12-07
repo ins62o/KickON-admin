@@ -11,6 +11,7 @@ const object = (value: unknown): Record<string, unknown> => value && typeof valu
 const count = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 const date = (value: unknown) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value ? value : null;
 const timestamp = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : null;
+const readTimeoutMs=10000;
 
 export function parseSummary(value: unknown): Summary {
   const row = object(value);
@@ -64,7 +65,7 @@ export type RecordedProviderUsage={provider:ProviderUsage;failed:boolean;observe
 // Usage the sync jobs already recorded: a quick database read the card can show before any live check.
 export async function readRecordedProviderUsage(client:SupabaseClient,allowance:number|null,now=Date.now()):Promise<RecordedProviderUsage>{
   try{
-    const {data,error}=await client.rpc("get_admin_provider_usage",{since_at:new Date(now-86400000).toISOString()}).eq("requested_entity","Fixture").order("observed_at",{ascending:false}).limit(1);
+    const {data,error}=await client.rpc("get_admin_provider_usage",{since_at:new Date(now-86400000).toISOString()}).abortSignal(AbortSignal.timeout(readTimeoutMs)).eq("requested_entity","Fixture").order("observed_at",{ascending:false}).limit(1);
     const rows=error?null:data;
     const provider=parseProviderUsage(rows,allowance,now);
     const observedAt=provider.remaining===null?null:timestamp(fixtureObservations(rows,now)[0]?.observed_at);
@@ -110,19 +111,19 @@ export async function readDashboard(client: SupabaseClient | null, allowance: nu
       result.errors.provider=usage.failed;
     })(),
     (async () => {
-      const { data, error } = await client.rpc("admin_get_dashboard_summary");
+      const { data, error } = await client.rpc("admin_get_dashboard_summary").abortSignal(AbortSignal.timeout(readTimeoutMs));
       if (error) return;
       result.summary = parseSummary(data);
       result.errors.summary = result.summary.totalProfiles === null;
     })(),
     (async () => {
-      const { data, error } = await client.rpc("admin_get_dashboard_metrics");
+      const { data, error } = await client.rpc("admin_get_dashboard_metrics").abortSignal(AbortSignal.timeout(readTimeoutMs));
       if (error) return;
       result.metrics = parseMetrics(data);
       result.errors.metrics = Object.values(result.metrics).some(value => value === null);
     })(),
     (async () => {
-      const { data, error } = await client.rpc("admin_get_active_user_trend");
+      const { data, error } = await client.rpc("admin_get_active_user_trend").abortSignal(AbortSignal.timeout(readTimeoutMs));
       if (error) return;
       result.trend = parseTrend(data);
       result.errors.trend = !result.trend.today;

@@ -1,6 +1,6 @@
 import {AttendanceDetailDialog} from "./AttendanceDetailDialog";
 import {TeamMark} from "./TeamMark";
-import {useCallback,useState} from "react";
+import {useCallback,useEffect,useState} from "react";
 import {LoadingSpinner} from "../components/LoadingSpinner";
 import type {ActivityKind,ActivityRow} from "./activity-list";
 import {readAllActivity} from "./data";
@@ -9,10 +9,11 @@ import {useResource} from "./useResource";
 import {Badge,Dialog,Empty,NumberedPager,SearchField} from "./WorkspaceUI";
 const results={WIN:"승리",DRAW:"무승부",LOSS:"패배",PENDING:"예정",UNKNOWN:"미확인"};
 const visibility:Record<string,string>={VISIBLE:"게시 중",HIDDEN:"숨김",DELETED:"삭제"};
-export function ActivityWorkspace({kind}:{kind:ActivityKind}){
+export function ActivityWorkspace({kind,onLoadSettled}:{kind:ActivityKind;onLoadSettled:()=>void}){
   const [page,setPage]=useState(1),[query,setQuery]=useState(""),[selected,setSelected]=useState<ActivityRow|null>(null);
   const load=useCallback(()=>readAllActivity(kind,page,query),[kind,page,query]);
   const activity=useResource(load),community=kind==="community";
+  useEffect(()=>{if(!activity.loading)onLoadSettled();},[activity.loading,onLoadSettled]);
   return <section className="workspace-panel activity-workspace">
     <div className="workspace-toolbar"><h2>{community?"커뮤니티":"직관 인증"} <span className="inline-count">{activity.data?`${activity.data.total.toLocaleString("ko-KR")}건`:""}</span></h2><div className="workspace-tools"><SearchField value={query} onChange={value=>{setQuery(value);setPage(1);}} placeholder={community?"제목 · 내용 · 작성자 검색":"사용자 · 구단 · 경기장 검색"}/></div></div>
     {activity.loading?<LoadingSpinner label={community?"커뮤니티 불러오는 중":"직관 인증 목록 불러오는 중"}/>:activity.error?<Empty error={activity.error} retry={activity.reload}/>:<>
