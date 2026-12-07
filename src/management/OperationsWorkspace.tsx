@@ -6,6 +6,7 @@ import {useCallback,useState,type FormEvent} from "react";
 import type {AdminIdentity} from "../auth/policy";
 import {CustomSelect} from "../components/CustomSelect";
 import {LoadingSpinner} from "../components/LoadingSpinner";
+import {useLoadingReveal} from "../components/useLoadingReveal";
 import {readCatalogue,readInbox,readOperationCounts,mutate,updateNotice,changeNoticeVisibility,type InboxKind,type InboxRow} from "./data";
 import {dateLabel,leagueLabel,teamLeague,type Team,type Standing} from "./model";
 import {TeamMark} from "./TeamMark";
@@ -59,6 +60,9 @@ export function OperationsWorkspace({admin,tab,onTabChange}:{admin:AdminIdentity
   if(!countsSettled&&!counts.loading)setCountsSettled(true);
   if(isInbox&&readyTab!==tab&&!inbox.loading&&(!needsClubNames||!catalogue.loading))setReadyTab(tab);
   const contentReady=tab==="marketing"||countsSettled&&readyTab===tab;
+  const animateTab=tab!=="marketing";
+  const statsRevealRef=useLoadingReveal(contentReady,animateTab,tab);
+  const contentRevealRef=useLoadingReveal(contentReady,animateTab,tab);
   const writable=canWrite(admin.role,kind==="inquiries"?"support":"moderation");
   const changeTab=(value:string)=>{onTabChange(value as OperationTab);setStatus("all");setPage(1);setQuery("");setSelected(null);};
   const submit=async(event:FormEvent<HTMLFormElement>)=>{
@@ -90,10 +94,10 @@ export function OperationsWorkspace({admin,tab,onTabChange}:{admin:AdminIdentity
     }catch(error){setMessage(error instanceof Error?error.message:"변경하지 못했어요");}finally{setPending(false);}
   };
   const countsLoading=counts.loading&&!counts.data;
-  return <div className="management-workspace"><div hidden={!contentReady||!countsSettled}><div className="workspace-stats three"><Stat loading={countsLoading} label="게시 중인 공지" value={counts.data?.[0]??null} unit="건" onClick={()=>changeTab("notices")}/><Stat loading={countsLoading} label="답변 대기 문의" value={counts.data?.[1]??null} unit="건" onClick={()=>changeTab("inquiries")}/><Stat loading={countsLoading} label="확인할 신고" value={counts.data?.[2]??null} unit="건" onClick={()=>changeTab("reports")}/></div></div>
+  return <div className="management-workspace"><div ref={statsRevealRef} hidden={!contentReady||!countsSettled}><div className="workspace-stats three"><Stat loading={countsLoading} label="게시 중인 공지" value={counts.data?.[0]??null} unit="건" onClick={()=>changeTab("notices")}/><Stat loading={countsLoading} label="답변 대기 문의" value={counts.data?.[1]??null} unit="건" onClick={()=>changeTab("inquiries")}/><Stat loading={countsLoading} label="확인할 신고" value={counts.data?.[2]??null} unit="건" onClick={()=>changeTab("reports")}/></div></div>
     <WorkspaceTabs mobileSelect value={tab} onChange={changeTab} items={[{value:"community",label:"커뮤니티"},{value:"attendances",label:"직관 인증"},{value:"marketing",label:"매치데이"},{value:"notices",label:"공지사항"},{value:"inquiries",label:"1:1 문의"},{value:"reports",label:"신고 접수"},{value:"app-updates",label:"앱 업데이트"}]}>
     {!contentReady?<LoadingSpinner label={loadingLabels[tab]} variant="page"/>:null}
-    <div hidden={!contentReady}>
+    <div ref={contentRevealRef} hidden={!contentReady}>
     {tab==="community"||tab==="attendances"?<ActivityWorkspace key={tab} kind={tab} onLoadSettled={markTabReady}/>:tab==="marketing"?<MarketingStudio/>:tab==='app-updates'?<AppReleaseManager admin={admin} onLoadSettled={markTabReady}/>:<section className={`workspace-panel${kind==="notices"?" notices-workspace":""}`}>
       <div className="workspace-toolbar">
         <h2>{kind==="notices"?<>공지사항 {inbox.data?<span className="inline-count">{inbox.data.total.toLocaleString("ko-KR")}건</span>:null}</>:kind==="inquiries"?"문의 접수 내역":"신고 접수 내역"}</h2>

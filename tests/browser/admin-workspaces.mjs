@@ -39,6 +39,17 @@ async function onlyPageSpinner(page,label){
  assert.equal(await page.getByRole('navigation',{name:'관리자 메뉴',exact:true}).isVisible(),true);
  return spinner;
 }
+const animationCount=page=>page.evaluate(()=>window.qaAnimations.length);
+async function assertContentReveal(page,content,expected=1){
+ await renderFrame(page);
+ const animations=await content.evaluate(el=>window.qaAnimations
+  .filter(({target})=>target.contains(el))
+  .map(({frames,duration,easing,visible,navigation})=>({frames,duration,easing,visible,navigation})));
+ assert.equal(animations.length,expected);
+ if(expected)assert.deepEqual(animations[0],{
+  frames:[{opacity:'0.66'},{opacity:'1'}],duration:180,easing:'ease-out',visible:true,navigation:false,
+ });
+}
 async function select(page,label,option){await page.getByRole('combobox',{name:new RegExp(`^${label}:`)}).click();await page.getByRole('option',{name:option,exact:true}).click();await page.getByRole('listbox',{name:label,exact:true}).waitFor({state:'hidden'});}
 // Picks a date in the KICKON calendar: opens it, goes through the year and month pages and clicks the day.
 async function chooseInCalendar(page,label,value){const [year,month]=value.split('-').map(Number);const calendar=page.getByRole('dialog',{name:`${label} 달력`});await calendar.waitFor();await calendar.locator('.date-picker-title').click();await calendar.locator('.date-picker-title').click();for(let i=0;i<20;i++){const [first,last]=(await calendar.locator('.date-picker-title').textContent()).match(/\d+/g).map(Number);if(year>=first&&year<=last)break;await calendar.getByRole('button',{name:year<first?'이전 연도':'다음 연도',exact:true}).click();}await calendar.getByRole('button',{name:String(year),exact:true}).click();await calendar.getByRole('button',{name:`${month}월`,exact:true}).click();await calendar.locator(`[data-date="${value}"]`).click();await calendar.waitFor({state:'hidden'});}
@@ -63,6 +74,20 @@ async function run(browser,name,callback,options={}){
  if(process.env.QA_FILTER&&!new RegExp(process.env.QA_FILTER).test(name))return;
  const context=await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:'reduce',acceptDownloads:true,...options.context});
  await context.addInitScript(({theme,initial})=>{localStorage.setItem('kickon-admin-theme',theme);window.qaInitial=initial},{theme:options.theme||'light',initial:options.initial||{}});
+ if(options.captureAnimations)await context.addInitScript(()=>{
+  window.qaAnimations=[];
+  const animate=window.Element.prototype.animate;
+  const navigation='.dashboard-header,.dashboard-title-row,.data-navigation,[role="tablist"],.workspace-tabs-mobile';
+  window.Element.prototype.animate=function(...args){
+   const animation=animate.apply(this,args);
+   const {duration,easing}=animation.effect.getTiming();
+   const metadata=['offset','computedOffset','easing','composite'];
+   const frames=animation.effect.getKeyframes().map(frame=>Object.fromEntries(Object.entries(frame).filter(([key])=>!metadata.includes(key))));
+   window.qaAnimations.push({target:this,frames,duration,easing,visible:this.getClientRects().length>0,
+    navigation:Boolean(this.closest(navigation)||this.querySelector(navigation))});
+   return animation;
+  };
+ });
  await context.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin!==base)return route.abort();if(url.pathname==='/api/admin/system-metrics'&&options.initial?.monitoring){const payload=monitoringFixture(options.initial.monitoring,route.request().postDataJSON().range);payload.restart={allowed:['admin','super_admin'].includes(options.role||'admin'),configured:Boolean(options.initial.restart),projectRef:'a'.repeat(20),cooldownUntil:null};return route.fulfill({json:payload});}if(url.pathname==='/api/admin/project-restart'){if(!options.initial?.restart)return route.abort();const body=route.request().postDataJSON();return (async()=>{await page.evaluate(body=>window.qa.writes.push({name:'project-restart',body}),body);await new Promise(resolve=>setTimeout(resolve,600));return options.initial.restart==='error'?route.fulfill({status:503,json:{error:'QA 재시작 요청을 처리하지 못했어요'}}):route.fulfill({status:202,json:{status:options.initial.restart,cooldownUntil:new Date(Date.now()+300000).toISOString(),message:options.initial.restart==='accepted'?'DB 서버 재시작 요청을 보냈어요 복구 상태는 모니터링에서 확인해 주세요':'재시작 요청의 처리 결과를 확인할 수 없어요 모니터링을 확인하고 중복 요청을 피해주세요'}});})();}if(url.pathname==='/preview-qa')return route.fulfill({contentType:'text/html',body:html(options.role||'admin',url.searchParams.get('qaScreen')==='login'?'login':'dashboard')});if(url.pathname==='/src/auth/client.ts')return route.fulfill({contentType:'application/javascript',body:options.initial?.environment==='production'?authFixture.replace("authEnvironment='development'","authEnvironment='production'"):authFixture});if(url.pathname==='/src/management/data.ts')return route.fulfill({contentType:'application/javascript',body:managementFixture});return route.continue()});
  await context.route(`${base}/teams/team-0.webp`,route=>route.fulfill({path:path.resolve('public/teams/seoul.webp')}));
  const page=await context.newPage();page.setDefaultTimeout(12000);const errors=[];page.on('pageerror',error=>errors.push(error.message));const start=Date.now();
@@ -168,6 +193,7 @@ async function auditDropdowns(page,scope){
  });
  await run(browser,'Users show one stable spinner on first load and keep the cached list visible on return',async(page,context)=>{
   await ready(page);
+  const beforeLoading=await animationCount(page);
   const release=await holdModule(context,'UsersWorkspace');
   const spinner=page.getByRole('status',{name:'사용자 목록 불러오는 중',exact:true});
   const widths=[1440,390,320];
@@ -198,19 +224,26 @@ async function auditDropdowns(page,scope){
    assert.equal(await page.locator('.users-workspace .workspace-stats:visible,.member-row:visible').count(),0);
    assert.equal(await page.getByRole('searchbox',{name:'닉네임 · 사용자 ID 검색',exact:true}).count(),0);
    assert.equal(await page.getByRole('button',{name:'구단별 가입 현황',exact:true}).count(),0);
+   assert.equal(await animationCount(page),beforeLoading);
    await releaseRead(page,'memberActivity');
   }finally{release();}
   await ready(page);assert.equal(await page.locator('.member-row').count(),15);
+  const users=page.locator('.users-workspace');
+  await assertContentReveal(page,users);
+  assert.equal(await animationCount(page),beforeLoading+1);
   await menu(page,'대시보드').click();await menu(page,'사용자').click();
   assert.equal(await spinner.count(),0);
   assert.equal(await page.locator('.member-row:visible').count(),15);
   assert.equal(await page.locator('#dashboard-main').evaluate(el=>Number(getComputedStyle(el).opacity)),1);
- },{context:{viewport:{width:390,height:1000},reducedMotion:'no-preference'},initial:{heldReads:['catalogue','members','memberActivity']}});
+  await assertContentReveal(page,users);
+  assert.equal(await animationCount(page),beforeLoading+1);
+ },{captureAnimations:true,context:{viewport:{width:390,height:1000},reducedMotion:'no-preference'},initial:{heldReads:['catalogue','members','memberActivity']}});
  await run(browser,'Users cached detail closes on history navigation and stays closed on return',async page=>{
   await ready(page);await menu(page,'사용자').click();await ready(page);await page.getByRole('button',{name:'테스트 팬 00',exact:true}).click();await page.getByRole('dialog').waitFor();await page.goBack();await page.getByRole('heading',{name:'대시보드',level:1,exact:true}).waitFor();assert.equal(await page.getByRole('dialog').count(),0);await page.goForward();await page.getByRole('heading',{name:'사용자',level:1,exact:true}).waitFor();assert.equal(await page.getByRole('dialog').count(),0);assert.equal(await page.evaluate(()=>window.qa.reads.filter(row=>row.name==='members').length),1);
  });
  await run(browser,'Operations shows one first-view spinner until counts and community reads finish',async(page,context)=>{
   await ready(page);
+  const beforeLoading=await animationCount(page);
   const releaseModule=await holdModule(context,'OperationsWorkspace');
   await menu(page,'운영 관리').click();
   try{
@@ -221,11 +254,16 @@ async function auditDropdowns(page,scope){
    await releaseRead(page,'operationCounts');
    await onlyPageSpinner(page,'커뮤니티 불러오는 중');
    assert.equal(await page.locator('.workspace-stats:visible,.community-table:visible').count(),0);
+   assert.equal(await animationCount(page),beforeLoading);
    await releaseRead(page,'activity');
   }finally{releaseModule();}
   const table=page.locator('.community-table');
   await table.locator('tbody tr').first().waitFor();
-  assert.equal(await page.locator('.workspace-stats:visible').count(),1);
+  const stats=page.locator('.workspace-stats:visible');
+  assert.equal(await stats.count(),1);
+  await assertContentReveal(page,table);
+  await assertContentReveal(page,stats);
+  const afterLoading=await animationCount(page);
   await page.getByRole('searchbox').fill('제목 1');
   await ready(page);
   await page.getByRole('button',{name:'커뮤니티 제목 1',exact:true}).waitFor();
@@ -234,9 +272,13 @@ async function auditDropdowns(page,scope){
   assert.equal(await table.isVisible(),true);
   assert.equal(await page.locator('main .loading-spinner:visible').count(),0);
   assert.equal(await page.evaluate(()=>window.qa.reads.filter(row=>row.name==='operationCounts').length),1);
- },{initial:{heldReads:['activity','operationCounts']}});
+  await assertContentReveal(page,table);
+  await assertContentReveal(page,stats);
+  assert.equal(await animationCount(page),afterLoading);
+ },{captureAnimations:true,context:{reducedMotion:'no-preference'},initial:{heldReads:['activity','operationCounts']}});
  await run(browser,'Data shows one first-view spinner until monitoring responds and retains cached resources',async(page,context)=>{
   await ready(page);
+  const beforeLoading=await animationCount(page);
   const releaseModule=await holdModule(context,'DataWorkspace');
   const {promise,resolve}=Promise.withResolvers();
   let requests=0;
@@ -255,18 +297,32 @@ async function auditDropdowns(page,scope){
    assert.equal(await page.locator('.data-navigation').isVisible(),true);
    assert.equal(await page.getByRole('heading',{name:'서버 모니터링',exact:true}).count(),0);
    assert.equal(await page.locator('.system-resources:visible').count(),0);
+   assert.equal(await animationCount(page),beforeLoading);
   }finally{releaseModule();resolve();}
   const resources=page.locator('.system-resources');
   await resources.waitFor();
+  await assertContentReveal(page,resources);
+  assert.equal(await animationCount(page),beforeLoading+1);
   await page.evaluate(()=>{window.firstDataResources=document.querySelector('.system-resources');});
   await dataTab(page,'구단 관리');
-  await page.getByRole('heading',{name:/^구단 목록/}).waitFor();
+  await readStarted(page,'clubPlayers');
+  await onlyPageSpinner(page,'데이터 관리 불러오는 중');
+  assert.equal(await animationCount(page),beforeLoading+1);
+  await releaseRead(page,'clubPlayers');
+  const teams=page.getByRole('heading',{name:/^구단 목록/});
+  await teams.waitFor();
+  await assertContentReveal(page,teams);
+  const afterLoading=await animationCount(page);
   await dataTab(page,'서버 모니터링');
   assert.equal(await resources.isVisible(),true);
   assert.equal(await resources.evaluate(el=>el===window.firstDataResources),true);
   assert.equal(await page.locator('main .loading-spinner:visible').count(),0);
+  await assertContentReveal(page,resources);
   assert.equal(requests,1);
- },{initial:{monitoring:true}});
+  await dataTab(page,'구단 관리');
+  await assertContentReveal(page,teams);
+  assert.equal(await animationCount(page),afterLoading);
+ },{captureAnimations:true,context:{reducedMotion:'no-preference'},initial:{monitoring:true,heldReads:['clubPlayers']}});
  for(const theme of ['light','dark'])await run(browser,`Storage usage ${theme} displays only automatically collected capacities without change history`,async page=>{
   await ready(page);const section=page.locator('.system-billing-section'),panel=section.locator('.system-billing-panel');await panel.waitFor();await section.getByText('자동 수집',{exact:true}).waitFor();assert.equal(await section.getByRole('link',{name:'Supabase 사용량 페이지',exact:true}).getAttribute('href'),'https://example.test/qa-billing');assert.equal(await panel.locator('.system-billing-item').count(),2);assert.equal(await panel.locator('.system-billing-period').count(),0);
   assert.equal(await panel.getByRole('heading',{name:'Supabase Pro 사용량',exact:true}).count(),0);await section.getByRole('heading',{name:'Supabase Pro 사용량',exact:true}).waitFor();assert.equal(await panel.locator('.system-note').count(),0);assert.equal(await page.locator('.system-facts').count(),0);
@@ -591,7 +647,7 @@ async function auditDropdowns(page,scope){
   });
   const spinner=await onlyPageSpinner(page,'대시보드 불러오는 중');
   const icon=spinner.locator('.spinner-icon');
-  assert.equal(await icon.evaluate(el=>getComputedStyle(el).animationName),'none');
+  assert.notEqual(await icon.evaluate(el=>getComputedStyle(el).animationName),'none');
   assert.equal(await icon.getAttribute('stroke-width'),'3.5');
   assert.equal(await icon.locator('circle[stroke-linecap="round"]').count(),1);
   assert.equal(await spinner.getAttribute('aria-busy'),'true');
@@ -607,12 +663,16 @@ async function auditDropdowns(page,scope){
    await observation;
    await onlyPageSpinner(page,'대시보드 불러오는 중');
    assert.equal(await pieces.count(),0);
+   assert.equal(await animationCount(page),0);
   }finally{resolve();}
   await page.locator('.overview-metric-link').first().waitFor();
   await page.getByRole('button',{name:'서버 자원 수집 예약 작업 정보',exact:true}).waitFor();
   assert.equal(await spinner.count(),0);
   assert.equal(await page.locator('.overview-metric-link').count(),4);
   const overview=page.locator('.overview-grid');
+  await assertContentReveal(page,overview);
+  await assertContentReveal(page,page.locator('.sync-panel'));
+  assert.equal(await animationCount(page),1);
   await overview.evaluate(el=>{window.firstDashboardOverview=el;});
   await menu(page,'사용자').click();
   await menu(page,'대시보드').click();
@@ -620,7 +680,15 @@ async function auditDropdowns(page,scope){
   assert.equal(await overview.evaluate(el=>el===window.firstDashboardOverview),true);
   assert.equal(await page.locator('#dashboard-main').evaluate(el=>Number(getComputedStyle(el).opacity)),1);
   assert.equal(await page.locator('main .loading-spinner:visible').count(),0);
- },{initial:{dashboardJobs:true,monitoring:'dashboard-jobs',heldReads:['admin_get_dashboard_summary','get_admin_provider_usage','syncHealth']}});
+  await assertContentReveal(page,overview);
+  assert.equal(await animationCount(page),1);
+  const summaryReads=await page.evaluate(()=>window.qa.reads.filter(read=>read.name==='admin_get_dashboard_summary').length);
+  await page.locator('.dashboard-title-row').getByRole('button',{name:'새로고침',exact:true}).click();
+  await page.waitForFunction(previous=>window.qa.reads.filter(read=>read.name==='admin_get_dashboard_summary').length>previous,summaryReads);
+  await ready(page);
+  await assertContentReveal(page,overview);
+  assert.equal(await animationCount(page),1);
+ },{captureAnimations:true,context:{reducedMotion:'no-preference'},initial:{dashboardJobs:true,monitoring:'dashboard-jobs',heldReads:['admin_get_dashboard_summary','get_admin_provider_usage','syncHealth','members']}});
  await run(browser,'Dashboard waits for a terminal live quota result when no recorded observation exists',async page=>{
   const {promise,resolve}=Promise.withResolvers();
   await page.route(`${base}/api/admin/provider-usage`,async route=>{
@@ -631,13 +699,16 @@ async function auditDropdowns(page,scope){
   try{
    await releaseRead(page,'get_admin_provider_usage');
    await request;
-   await onlyPageSpinner(page,'대시보드 불러오는 중');
+   const spinner=await onlyPageSpinner(page,'대시보드 불러오는 중');
+   assert.equal(await spinner.locator('.spinner-icon').evaluate(el=>getComputedStyle(el).animationName),'none');
    assert.equal(await page.locator('.overview-metric-link:visible').count(),0);
   }finally{resolve();}
   await page.locator('.overview-metric-link').first().waitFor();
   await page.getByRole('group',{name:'스포츠 API 호출 사용률 집계 불가',exact:true}).waitFor();
   assert.equal(await page.locator('main .loading-spinner:visible').count(),0);
- },{initial:{monitoring:true,providerEmpty:true,heldReads:['get_admin_provider_usage']}});
+  await assertContentReveal(page,page.locator('.overview-grid'),0);
+  assert.equal(await animationCount(page),0);
+ },{captureAnimations:true,initial:{monitoring:true,providerEmpty:true,heldReads:['get_admin_provider_usage']}});
  for(const theme of ['light','dark'])await run(browser,`Users ${theme} list search layout, pagination, sorting, team filters and unknown counts`,async page=>{
   await ready(page);assert.equal(await page.locator('.member-row').count(),15);await page.getByRole('button',{name:'2페이지',exact:true}).click();assert.equal(await page.locator('.member-row').count(),5);assert.match(await page.locator('.member-row').last().textContent(),/—/);await page.getByRole('button',{name:'게시글 많은 순으로 정렬',exact:true}).click();assert.match(await page.locator('.member-row').first().textContent(),/테스트 팬 00/);await page.getByRole('button',{name:'게시글 적은 순으로 정렬',exact:true}).click();assert.match(await page.locator('.member-row').first().textContent(),/테스트 팬 18/);
   assert.equal(await page.getByRole('combobox',{name:/^계정 상태:/}).count(),0);

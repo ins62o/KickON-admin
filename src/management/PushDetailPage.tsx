@@ -1,4 +1,5 @@
 import {LoadingSpinner} from '../components/LoadingSpinner';
+import {useLoadingReveal} from '../components/useLoadingReveal';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {ChevronLeft} from 'lucide-react';
 import {readPushRecipients} from './data';
@@ -20,6 +21,7 @@ export function PushDetailPage({kind,settings,settingsLoading,settingsError,onSe
  const recipients=useResource(loader,true),title=useRef<HTMLHeadingElement>(null);
  const [ready,setReady]=useState(false);
  if(!ready&&!settingsLoading&&!recipients.loading)setReady(true);
+ const reveal=useLoadingReveal(ready);
  useEffect(()=>{if(ready){window.scrollTo(0,0);title.current?.focus({preventScroll:true});}},[ready]);
  const refresh=()=>{onSettingsRetry();recipients.reload();};
  const settingFields:[string,unknown][]=[
@@ -32,7 +34,7 @@ export function PushDetailPage({kind,settings,settingsLoading,settingsError,onSe
   ['기본 재시도 대기',settings?`${settings.base_retry_delay_seconds}~${settings.max_retry_delay_seconds}초`:null],
  ];
  if(!ready)return <LoadingSpinner label="데이터 관리 불러오는 중" variant="page"/>;
- return <div className="data-tools-content push-detail-page" role="region" aria-label={`${info.name} 상세`}>
+ return <div ref={reveal} className="data-tools-content push-detail-page" role="region" aria-label={`${info.name} 상세`}>
   <header className="workspace-toolbar standalone data-section-heading"><div className="push-detail-heading"><a className="club-back-button" href={listHref} aria-label="이전" title="이전" onClick={event=>{if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();onBack();}}><ChevronLeft size={24} aria-hidden="true"/></a><h2 ref={title} tabIndex={-1}>{info.name}</h2></div><div className="workspace-actions"><Refresh disabled={settingsLoading||recipients.loading} onClick={refresh}/></div></header>
   <section className="workspace-panel"><div className="workspace-toolbar"><h2>알림 정보</h2></div>
    {settingsLoading?<LoadingSpinner label="알림 정보 불러오는 중"/>:settingsError?<Empty error={settingsError} retry={onSettingsRetry}/>:settings?

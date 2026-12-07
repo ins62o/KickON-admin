@@ -1,4 +1,5 @@
 import {LoadingSpinner} from '../components/LoadingSpinner';
+import {useLoadingReveal} from '../components/useLoadingReveal';
 import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
 import {ArrowDown,ArrowUp,ArrowUpDown,ChevronLeft} from 'lucide-react';
 import {CustomSelect} from '../components/CustomSelect';
@@ -17,12 +18,13 @@ export function TeamDetailPage({team:initialTeam,league:initialLeague,standing,w
  const [league]=useState(initialLeague);
  const [sort,setSort]=useState<{key:PlayerSortKey;direction:'asc'|'desc'}|null>(null);
  const nextDirection=(key:PlayerSortKey)=>sort?.key===key?(sort.direction==='asc'?'desc':'asc'):['appearances','goals','assists','in_squad'].includes(key)?'desc':'asc';
- const titleRef=useRef<HTMLHeadingElement>(null),pageRef=useRef<HTMLElement>(null);
+ const titleRef=useRef<HTMLHeadingElement>(null);
  useEffect(()=>{const opener=document.activeElement;return()=>{if(opener instanceof HTMLElement&&opener.isConnected)opener.focus();};},[]);
  const [team,setTeam]=useState(initialTeam),[tab,setTab]=useState('players'),[player,setPlayer]=useState<TeamPlayer|null>(null),[editing,setEditing]=useState(false),[pending,setPending]=useState(false),[message,setMessage]=useState(''),[query,setQuery]=useState(''),[position,setPosition]=useState('all'),[reviewOnly,setReviewOnly]=useState(false);
  const load=useCallback(()=>readTeamPlayers(team.id,league),[team.id,league]),roster=useResource(load);
  const [ready,setReady]=useState(false);
  if(!ready&&!roster.loading)setReady(true);
+ const pageRef=useLoadingReveal<HTMLElement>(ready);
  useEffect(()=>{if(ready){titleRef.current?.focus({preventScroll:true});window.scrollTo(0,0);}},[ready]);
  const pageTitle=team.name;
  useEffect(()=>{const previous=document.title;document.title=`KICKON | ${pageTitle}`;return()=>{document.title=previous;};},[pageTitle]);

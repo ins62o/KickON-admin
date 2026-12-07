@@ -5,6 +5,7 @@ import {useMemo,useState} from "react";
 import {ArrowDown,ArrowUp,ArrowUpDown,ChartNoAxesColumnIncreasing,UsersRound} from "lucide-react";
 import {CustomSelect} from "../components/CustomSelect";
 import {LoadingSpinner} from "../components/LoadingSpinner";
+import {useLoadingReveal} from "../components/useLoadingReveal";
 import {readCatalogue,readMembers,readMemberActivity} from "./data";
 import {sortMembers,enrichMembers,filterMembers,leagueLabel,rankTeamsByMembers,teamLeague,type Catalogue,type Member,type MemberSortKey} from "./model";
 import {Dialog,Empty,NumberedPager,SearchField,WorkspaceTabs} from "./WorkspaceUI";
@@ -65,6 +66,7 @@ export function UsersWorkspace({active=true}:{active?:boolean}){
   const sortBy=(key:MemberSortKey)=>{setSort(current=>({key,direction:current?.key===key&&current.direction==="desc"?"asc":"desc"}));setPage(1);};
   const statsLoading=members.loading||catalogue.loading;
   const loading=statsLoading||activity.loading,error=members.error||catalogue.error||activity.error;
+  const revealRef=useLoadingReveal(initialSettled,active);
   const leagueCount=(league:string)=>members.data&&catalogue.data?filterMembers(members.data,standings,league,"all","").length:null;
   if(!active&&selected)setSelected(null);
   if(!active&&showTeamMembership)setShowTeamMembership(false);
@@ -73,6 +75,7 @@ export function UsersWorkspace({active=true}:{active?:boolean}){
     setInitialSettled(true);
   }
   return <UsersWorkspaceFrame
+    ref={revealRef}
     counts={statsLoading?undefined:[members.data?.length??null,leagueCount("kleague"),leagueCount("kleague2")]}
     controls={<>
       <div className="user-list-filters">

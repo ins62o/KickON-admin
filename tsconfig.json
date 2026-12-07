@@ -37,6 +37,7 @@
     "src/components/LoginPage.tsx",
     "src/components/ThemeToggle.tsx",
     "src/components/Toast.tsx",
+    "src/components/useLoadingReveal.ts",
     "src/dashboard/AdminHeader.tsx",
     "src/dashboard/Dashboard.tsx",
     "src/dashboard/DashboardCharts.tsx",

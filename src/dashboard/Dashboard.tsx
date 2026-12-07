@@ -7,6 +7,7 @@ import { AdminHeader } from "./AdminHeader";
 import { pages, pageFromUrl, pageUrl, operationTabFromUrl, type OperationTab, type Page } from "./navigation";
 import { ActivityChart, ProviderGauge } from "./DashboardCharts";
 import { LoadingSpinner, SpinnerIcon } from "../components/LoadingSpinner";
+import { useLoadingReveal } from "../components/useLoadingReveal";
 import { Toast } from "../components/Toast";
 import { parseProviderUsage, readDashboard, readProviderUsage, readRecordedProviderUsage, recordedUsageIsFresh, type DashboardData, type ProviderUsage } from "./data";
 import "./dashboard.css";
@@ -68,6 +69,7 @@ export function Dashboard({ admin, pending, error, signOut }: { admin: AdminIden
   const [jobsReady,setJobsReady]=useState(false);
   const markJobsReady=useCallback(()=>setJobsReady(true),[]);
   const dashboardReady=Boolean(data&&provider&&jobsReady);
+  const dashboardContent=useLoadingReveal(dashboardReady,page==="dashboard");
   const refresh=()=>{setRefreshing(true);setRevision(value=>value+1);setJobRefreshVersion(value=>value+1);};
   useEffect(() => {
     if(page!=="dashboard")return;
@@ -114,7 +116,7 @@ export function Dashboard({ admin, pending, error, signOut }: { admin: AdminIden
         {warning ? <Toast key={`${revision}:${warning}`} message={warning} /> : null}
         <div className="console-content">
         {page==="dashboard"&&!dashboardReady?<LoadingSpinner label="대시보드 불러오는 중" variant="page"/>:null}
-        <div hidden={page!=="dashboard"||!dashboardReady}>
+        <div ref={dashboardContent} hidden={page!=="dashboard"||!dashboardReady}>
         {dashboardReady&&data&&provider?<>
         <section className="overview-grid" aria-label="운영 요약">
           <Metric {...metricLink("users")} label="전체 사용자" value={total} unit="명" icon={UsersRound} />

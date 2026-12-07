@@ -15,6 +15,7 @@
 @source "./components/LoginPage.tsx";
 @source "./components/ThemeToggle.tsx";
 @source "./components/Toast.tsx";
+@source "./components/useLoadingReveal.ts";
 @source "./dashboard/AdminHeader.tsx";
 @source "./dashboard/Dashboard.tsx";
 @source "./dashboard/DashboardCharts.tsx";

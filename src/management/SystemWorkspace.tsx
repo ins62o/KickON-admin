@@ -1,4 +1,5 @@
 import {LoadingSpinner} from '../components/LoadingSpinner';
+import {useLoadingReveal} from '../components/useLoadingReveal';
 import {useCallback,useEffect,useId,useMemo,useState,type PointerEvent} from 'react';
 import {dateLabel} from './model';
 import type {MonitoringResponse,ResourceUsage,SystemSample,HealthStatus} from './system-health';
@@ -86,8 +87,9 @@ export function SystemWorkspace({active,collect,revision,refresh,onCollectionObs
  const status=stale?'unreachable':current?.status??'unknown';
  const storagePlan=data?.storagePlan;
  const initialLoading=!data&&!error;
+ const reveal=useLoadingReveal(!initialLoading,active);
  if(initialLoading)return active?<LoadingSpinner label="데이터 관리 불러오는 중" variant="page"/>:null;
- return <div className="system-workspace"><div className="workspace-toolbar standalone system-heading"><div className="system-heading-title"><h2>서버 모니터링</h2><Badge tone={tone(status)}>{statuses[status]}</Badge></div><div className="workspace-actions"><DatabaseRestartControl capability={data?.restart} now={now} onRequested={refresh} onMessage={setActionMessage}/><Refresh disabled={refreshing} onClick={refresh}/></div></div>
+ return <div ref={reveal} className="system-workspace"><div className="workspace-toolbar standalone system-heading"><div className="system-heading-title"><h2>서버 모니터링</h2><Badge tone={tone(status)}>{statuses[status]}</Badge></div><div className="workspace-actions"><DatabaseRestartControl capability={data?.restart} now={now} onRequested={refresh} onMessage={setActionMessage}/><Refresh disabled={refreshing} onClick={refresh}/></div></div>
   {error&&(!data||data.range===range)?<Empty error={error} retry={refresh}/>:null}
   {active&&(actionMessage||data?.historyError)?<Toast key={actionMessage||data?.historyError} message={actionMessage||data!.historyError!} onDismiss={actionMessage?clearActionMessage:undefined}/>:null}
   {data?<>
