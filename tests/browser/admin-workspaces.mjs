@@ -245,35 +245,38 @@ async function auditDropdowns(page,scope){
   const sync=page.locator('.sync-panel');
   await sync.getByRole('heading',{name:'예약 작업',exact:true}).waitFor();
   await sync.getByText('수집 오류',{exact:true}).waitFor();
-  assert.deepEqual(await sync.locator('thead th').allTextContents(),['작업','예약 주기','최근 예약 실행','현재 상태']);
   assert.equal(await sync.getByRole('searchbox').count(),0);assert.equal(await sync.getByRole('combobox').count(),0);
-  const rows=sync.locator('tbody tr');
+  const list=sync.getByRole('list',{name:'예약 작업 목록',exact:true});
+  const rows=list.getByRole('listitem');
   assert.equal(await rows.count(),7);
-  const statuses=(await rows.locator('td:last-child').allTextContents()).map(value=>value.trim());
+  const statuses=(await rows.locator('.dashboard-cron-status').allTextContents()).map(value=>value.replace('현재 상태','').trim());
   assert.deepEqual(new Set(statuses.slice(0,2)),new Set(['실행 지연','수집 오류']));
   assert.deepEqual(statuses.slice(2),['확인 불가','예약 정상','예약 정상','예약 정상','중단됨']);
-  const summary=await sync.locator('[aria-label="예약 작업 요약"]').textContent();
-  for(const label of ['정상\\s*3개','오류\\s*2개','확인 필요\\s*1개','중단\\s*1개'])assert.match(summary,new RegExp(label));
+  const summary=sync.getByRole('list',{name:'예약 작업 요약',exact:true});
+  const totals=summary.getByRole('listitem');
+  assert.deepEqual((await totals.allTextContents()).map(value=>value.replace(/\s+/g,'')),['오류2개','확인필요1개','정상3개','중단1개']);
+  assert.equal(await totals.locator('svg[aria-hidden="true"]').count(),4);
   const squadRows=rows.filter({has:page.getByRole('button',{name:'구단 선수단 예약 작업 정보',exact:true})});
   assert.equal(await squadRows.count(),2);
-  assert.deepEqual(new Set((await squadRows.locator('td:first-of-type').allTextContents()).map(value=>value.trim())),new Set(['매분','매일 04시 10분']));
+  assert.deepEqual(new Set((await squadRows.locator('.dashboard-cron-schedule').allTextContents()).map(value=>value.replace('예약 주기','').trim())),new Set(['매분','매일 04시 10분']));
   const delayed=rows.filter({has:page.getByRole('button',{name:'경기 후 데이터 갱신 예약 작업 정보',exact:true})});
   const recentRun=delayed.locator('time');
   assert.equal(Date.parse(await recentRun.getAttribute('datetime')),Date.parse('2026-10-18T23:50:00Z'));
   for(const label of ['구단 시즌 통계','선수단 재시도']){
-   const recent=rows.filter({has:page.getByRole('button',{name:`${label} 예약 작업 정보`,exact:true})}).locator('td').nth(1);
-   assert.equal((await recent.textContent()).trim(),'—');
+   const recent=rows.filter({has:page.getByRole('button',{name:`${label} 예약 작업 정보`,exact:true})}).locator('.dashboard-cron-time');
+   assert.equal((await recent.textContent()).replace('최근 예약 실행','').trim(),'—');
    assert.equal(await recent.locator('time').count(),0);
   }
   for(const width of [1440,390,320]){
    await page.setViewportSize({width,height:1000});
-   assert.equal(await sync.getByRole('columnheader',{name:'예약 주기',exact:true}).isVisible(),width===1440);
-   assert.equal(await sync.getByRole('columnheader',{name:'최근 예약 실행',exact:true}).isVisible(),true);
-   assert.equal(await sync.getByRole('columnheader',{name:'현재 상태',exact:true}).isVisible(),true);
-   assert.equal(await rows.getByRole('rowheader').count(),7);
-   assert.equal(await delayed.getByRole('rowheader').getByText('매분',{exact:true}).isVisible(),width<1440);
+   const summaryRows=await totals.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().top));
+   assert.equal(new Set(summaryRows).size,width===1440?1:2);
+   const jobColumns=await rows.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().left));
+   assert.equal(new Set(jobColumns).size,width===1440?2:1);
+   assert.equal(await delayed.getByText('매분',{exact:true}).isVisible(),true);
    assert.equal(await recentRun.isVisible(),true);
-   assert.equal(await sync.locator('.sync-table-wrap').evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
+   assert.equal(await list.evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
+   assert.equal(await summary.evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   }
   const refresh=page.locator('.dashboard-title-row').getByRole('button',{name:'새로고침',exact:true});
@@ -290,7 +293,7 @@ async function auditDropdowns(page,scope){
   const empty=sync.getByText('등록된 예약 작업이 없어요',{exact:true});
   await error.waitFor();
   assert.equal(await empty.count(),0);
-  assert.equal(await sync.locator('tbody tr').count(),0);
+  assert.equal(await sync.getByRole('list',{name:'예약 작업 목록',exact:true}).count(),0);
   await page.evaluate(()=>{window.qa.fail=[];window.qa.dashboardJobsEmpty=true;});
   await sync.getByRole('button',{name:'다시 불러오기',exact:true}).click();
   await empty.waitFor();
@@ -299,7 +302,7 @@ async function auditDropdowns(page,scope){
   await page.locator('.dashboard-title-row').getByRole('button',{name:'새로고침',exact:true}).click();
   await sync.getByRole('button',{name:'경기 후 데이터 갱신 예약 작업 정보',exact:true}).waitFor();
   assert.equal(await empty.count(),0);
-  assert.equal(await sync.locator('tbody tr').count(),7);
+  assert.equal(await sync.getByRole('list',{name:'예약 작업 목록',exact:true}).getByRole('listitem').count(),7);
   assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
  },{initial:{dashboardJobs:true,fail:['syncHealth']}});
  await run(browser,'Dashboard cards and persistent header, history and account keyboard',async page=>{

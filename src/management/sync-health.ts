@@ -1,11 +1,15 @@
 import type {SyncJob} from './data.ts';
+import {leagueLabel} from './model.ts';
 import {cronIntervalSeconds,syncTask,type CronJob} from './sync-model.ts';
 import {resourceSampleStaleMs,type ResourceCollectionObservation} from './system-health.ts';
 
 export type LiveLeagueHealth={league_id:string;paused:boolean|null;lineup_targets:number;live_targets:number;postponed_targets:number;due_since:string|null;lineup_poll_at:string|null;lineup_http_status:number|null;live_poll_at:string|null;live_http_status:number|null};
-export type MaintenanceIssue={league_id:string;season:number;kind:'history'|'post_match';state:'BLOCKED'|'ERROR';reason_code:string|null};
+type IntegrityEvidence={source?:string|null;affected_count?:number|null};
+export type MaintenanceIssue=IntegrityEvidence&{league_id:string;season:number;kind:'history'|'post_match';state:'BLOCKED'|'ERROR';reason_code:string|null};
 export type ProviderDisagreement={league_id:'kleague'|'kleague2';affected_count:number};
-export type SyncHealth={checked_at:string;jobs:CronJob[];states:SyncJob[];maintenance:MaintenanceIssue[];provider_disagreements?:ProviderDisagreement[];live:{last_attempted_at:string|null;last_succeeded_at:string|null;has_error:boolean;running:boolean;leagues:LiveLeagueHealth[]}};
+const workerLeagues=['kleague','kleague2'] as const;
+export type ScheduledWorkerResult={job_name:string;league_id:(typeof workerLeagues)[number];state:'SUCCEEDED'|'FAILED'|'PENDING';reason_code:string|null;last_succeeded_at:string|null};
+export type SyncHealth={checked_at:string;jobs:CronJob[];states:(SyncJob&IntegrityEvidence)[];maintenance:MaintenanceIssue[];provider_disagreements?:ProviderDisagreement[];worker_states?:ScheduledWorkerResult[];live:{last_attempted_at:string|null;last_succeeded_at:string|null;has_error:boolean;running:boolean;leagues:LiveLeagueHealth[]}};
 export type SyncLight={tone:'green'|'red'|'gray'|'orange';label:string;detail:string};
 const light=(tone:SyncLight['tone'],label:string,detail:string):SyncLight=>({tone,label,detail});
 const recent=(at:string|null,now:number)=>{const age=now-Date.parse(at??'');return age>=-5000&&age<=180000;};
@@ -64,12 +68,47 @@ function resourceCollectionLight(job:CronJob,now:number,observation:ResourceColl
  return light('green','수집 정상','최근 서버 자원 수집 기록을 확인했어요');
 }
 
+const workerReasons:Record<string,string>={
+ FIXTURE_EVIDENCE_INVALID:'공급자의 경기 일정 근거가 부족하거나 일치하지 않아요',
+ PROVIDER_SEASON_PENDING:'공급자 시즌 연결을 기다리고 있어요',
+ REFRESH_FAILED:'최근 데이터 갱신이 실패했어요',
+ REQUEST_ABANDONED:'최근 갱신 요청의 완료를 확인하지 못했어요',
+};
+function scheduledWorkerLight(jobName:string,results:ScheduledWorkerResult[]):SyncLight{
+ const rows=results.filter(row=>row.job_name===jobName);
+ if(!rows.length)return light('gray','갱신 확인 불가','리그별 갱신 결과를 확인할 수 없어요');
+ const failures=rows.filter(row=>row.state==='FAILED');
+ if(failures.length)return light('red','갱신 오류',failures.map(row=>
+  `${leagueLabel(row.league_id)} · ${workerReasons[row.reason_code??'']??workerReasons.REFRESH_FAILED}`).join(' / '));
+ const waiting=workerLeagues.flatMap(league=>{
+  const row=rows.find(result=>result.league_id===league);
+  if(row?.state==='SUCCEEDED'&&Number.isFinite(Date.parse(row.last_succeeded_at??'')))return [];
+  return [`${leagueLabel(league)} · ${workerReasons[row?.reason_code??'']??'최근 갱신 결과를 기다리고 있어요'}`];
+ });
+ return waiting.length?light('gray','갱신 확인 중',waiting.join(' / ')):
+  light('green','갱신 성공','K리그 1과 K리그 2의 갱신 결과를 확인했어요');
+}
+
+const integrityReasons=new Map([
+ ['GOAL_EVENTS_INCOMPLETE','득점 기록이 경기 결과와 일치하지 않아요'],
+ ['POST_MATCH_OVERDUE','종료 경기의 결과 반영이 지연됐어요'],
+ ['PROVIDER_SEASON_ERROR','공급자 시즌 연결을 확인해야 해요'],
+ ['PLAYER_STATS_PROJECTION_MISMATCH','선수 기록이 화면의 집계와 일치하지 않아요'],
+]);
+function integrityDetail(row:IntegrityEvidence&{league_id:string|null},reason:string|null){
+ const scope=[row.league_id?leagueLabel(row.league_id):null,row.affected_count?`${row.affected_count}건`:null].filter(Boolean);
+ return [...scope,integrityReasons.get(reason??'')??'데이터 정합성을 확인해야 해요'].join(' · ');
+}
+
 export function automaticSyncLight(job:CronJob,health:SyncHealth|null,error='',observation:ResourceCollectionObservation|null=null):SyncLight{
  if(!job.active)return light('gray','중단됨','자동 실행이 꺼져 있어요');
  if(error||!health)return light('gray',error?'상태 확인 불가':'상태 확인 중',error||'서버 실행 기록을 확인하고 있어요');
  const now=Date.parse(health.checked_at),scheduler=schedulerLight(job,now);
  if(!Number.isFinite(now))return light('gray','확인 불가','서버 기준 시각을 확인할 수 없어요');
  if(job.job_name==='kickon-admin-resource-monitoring')return scheduler.tone==='green'?resourceCollectionLight(job,now,observation):scheduler;
+ if(job.job_name==='kickon-current-season-fixture-refresh'||job.job_name==='kickon-league-standings-refresh-v1'){
+  return scheduler.tone==='red'?scheduler:scheduledWorkerLight(job.job_name,health.worker_states??[]);
+ }
  if(job.job_name==='kickon-live-football-sync'){
   if(scheduler.tone!=='green')return scheduler;
   const states=health.live.leagues.map(league=>liveLeagueLight(league,health.live,now));
@@ -77,8 +116,12 @@ export function automaticSyncLight(job:CronJob,health:SyncHealth|null,error='',o
  }
  const task=syncTask(job.job_name).name;
  const issues=health.maintenance.filter(issue=>syncTask(issue.kind==='post_match'?'post-match':'history').name===task);
- if(issues.length)return light('red','처리 차단',issues.map(issue=>`${issue.league_id==='kleague'?'K리그 1':'K리그 2'} · ${issue.reason_code==='PROVIDER_FINISHED_REQUIRED'?'공급자 경기 종료 확인이 필요해요':issue.reason_code==='FINISHED_ONLY'?'종료 경기 처리 조건을 확인해야 해요':'데이터 처리 오류를 확인해야 해요'}`).join(' / '));
+ const integrityIssues=issues.filter(issue=>issue.source==='data_integrity'||integrityReasons.has(issue.reason_code??''));
+ if(integrityIssues.length)return light('red','데이터 정합성 오류',integrityIssues.map(issue=>integrityDetail(issue,issue.reason_code)).join(' / '));
+ if(issues.length)return light('red','처리 차단',issues.map(issue=>`${leagueLabel(issue.league_id)} · ${issue.reason_code==='PROVIDER_FINISHED_REQUIRED'?'공급자 경기 종료 확인이 필요해요':issue.reason_code==='FINISHED_ONLY'?'종료 경기 처리 조건을 확인해야 해요':'데이터 처리 오류를 확인해야 해요'}`).join(' / '));
  const matching=health.states.filter(state=>syncTask(state.sync_key).name===task);
+ const integrityStates=matching.filter(state=>state.last_error&&(state.source==='data_integrity'||integrityReasons.has(state.last_error)));
+ if(integrityStates.length)return light('red','데이터 정합성 오류',integrityStates.map(state=>integrityDetail(state,state.last_error)).join(' / '));
  if(matching.some(state=>state.last_error?.trim()))return light('red','갱신 오류','이전 실행에서 발생한 데이터 처리 오류가 아직 해소되지 않았어요');
  if(scheduler.tone!=='green')return scheduler;
  const states=matching.filter(state=>Date.parse(state.last_attempted_at??'')>=Date.parse(job.last_started_at??'')-120000);

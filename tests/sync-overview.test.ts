@@ -26,6 +26,17 @@ test('schedule labels include the accepted pg_cron seconds intervals',()=>{
  for(const [input,output] of [['5 seconds','5초마다'],['1 second','1초마다'],['05 SECONDS','5초마다'],['59 seconds','59초마다']])assert.equal(syncScheduleLabel(input),output);
  for(const input of ['0 seconds','60 seconds','5 seconds extra'])assert.equal(syncScheduleLabel(input),'사용자 지정 주기');
 });
+test('scheduled workers and retention jobs use distinct Korean task names',()=>{
+ assert.equal(syncTask('kickon-current-season-fixture-refresh').name,'경기 일정 갱신');
+ assert.equal(syncTask('kickon-league-standings-refresh-v1').name,'리그 순위 갱신');
+ assert.equal(syncTask('kickon-native-watchdog-v1').name,'푸시 발송 감시');
+ assert.equal(syncTask('kickon-push-history-retention').name,'푸시 이력 정리');
+});
+test('hour-step schedules describe their cadence without treating uneven steps as uniform',()=>{
+ assert.equal(syncScheduleLabel('5 */3 * * *'),'3시간마다 05분');
+ assert.equal(syncScheduleLabel('20 */5 * * *'),'매일 00시·05시·09시·14시·19시 20분');
+ assert.equal(syncScheduleLabel('0 */0 * * *'),'사용자 지정 주기');
+});
 test('scheduler dispatch success stays distinct from data completion and pending work never inherits an older success',()=>{
  assert.deepEqual(cronResult('succeeded'),{label:'예약 실행 완료',tone:'neutral'});assert.equal(cronResult(null).label,'기록 없음');
  const row={last_attempted_at:'2026-10-20T00:00:00Z',last_succeeded_at:'2026-10-19T00:00:00Z',last_error:null};

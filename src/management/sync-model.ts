@@ -4,6 +4,9 @@ import {leagueLabel,type Team} from './model.ts';
 export type CronJob={job_id:number;job_name:string;schedule:string;active:boolean;last_status:string|null;last_started_at:string|null;last_finished_at:string|null;last_message:string|null;failure_count_24h:number};
 type SyncTask={name:string;description:string;cadenceDetail?:string;rules?:[string,string][]};
 const tasks:(SyncTask&{match:RegExp})[]=[
+ {match:/current-season-fixture-refresh/,name:'경기 일정 갱신',description:'현재 시즌의 경기 일정을 갱신해요'},
+ {match:/league-standings-refresh/,name:'리그 순위 갱신',description:'현재 시즌의 리그 순위와 승점을 갱신해요'},
+ {match:/native-watchdog/,name:'푸시 발송 감시',description:'대기 중인 푸시가 있으면 발송 작업을 다시 깨워요'},
  {match:/standings-recovery/,name:'리그 순위 복구',description:'공급자 데이터로 리그 순위와 승점을 복구해요'},
  {match:/push-outbox-recovery/,name:'푸시 발송 복구',description:'알림 생성 시 바로 시작하는 발송 작업에서 누락되거나 재시도가 필요한 건을 확인해요',rules:[
   ['일반 발송','알림이 생성되면 발송 작업을 바로 깨워요'],
@@ -30,8 +33,9 @@ const tasks:(SyncTask&{match:RegExp})[]=[
  ]},
  {match:/admin-resource-monitoring/,name:'서버 자원 수집',description:'서버 자원과 DB·파일 저장 용량을 수집해 서버 모니터링에 반영해요'},
  {match:/football-provider-usage-retention/,name:'스포츠 API 사용 기록 정리',description:'보관 기간이 지난 스포츠 API 호출 기록을 정리해요'},
- // Must precede /history/, which would otherwise claim this housekeeping job.
+ // Keep retention jobs ahead of the historical football sync matcher.
  {match:/cron-history-retention/,name:'예약 실행 기록 정리',description:'14일이 지난 성공 실행 기록과 90일이 지난 나머지 실행 기록을 정리해요'},
+ {match:/push-history-retention/,name:'푸시 이력 정리',description:'보관 기간이 지난 푸시 발송 기록과 알림을 정리해요'},
  {match:/official-player-stats/,name:'공식 기록 대조',description:'K리그 공식 기록으로 선수 출전·골 보정을 맞추고 다른 값은 확인 필요로 남겨요',rules:[
   ['확인 시각','매일 05시에 구단별 공식 선수 기록을 확인해요'],
   ['선수 확인','구단과 한글 이름으로 찾고, 같은 이름은 등번호로 구분해요. 구분되지 않으면 바꾸지 않아요'],
@@ -72,6 +76,14 @@ export function syncScheduleLabel(schedule:string){
  if(hour==='*'&&minute==='*')return '매분';
  if(hour==='*'&&/^\*\/([1-9]\d*)$/.test(minute))return `${Number(minute.slice(2))}분마다`;
  if(hour==='*'&&/^\d+$/.test(minute)&&Number(minute)<60)return `매시간 ${minute.padStart(2,'0')}분`;
+ const hourStep=Number(/^\*\/([1-9]\d*)$/.exec(hour)?.[1]);
+ if(hourStep>=1&&hourStep<=23&&/^\d+$/.test(minute)&&Number(minute)<60){
+  const localMinute=minute.padStart(2,'0');
+  if(hourStep===1)return `매시간 ${localMinute}분`;
+  if(24%hourStep===0)return `${hourStep}시간마다 ${localMinute}분`;
+  const hours=Array.from({length:Math.ceil(24/hourStep)},(_,index)=>(index*hourStep+9)%24).sort((a,b)=>a-b);
+  return `매일 ${hours.map(value=>`${String(value).padStart(2,'0')}시`).join('·')} ${localMinute}분`;
+ }
  if(!/^\d+$/.test(hour)||Number(hour)>23)return '사용자 지정 주기';
  const localHour=String((Number(hour)+9)%24).padStart(2,'0');
  if(/^\d+$/.test(minute)&&Number(minute)<60)return `매일 ${localHour}시 ${minute.padStart(2,'0')}분`;

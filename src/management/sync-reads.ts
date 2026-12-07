@@ -20,10 +20,20 @@ export async function readSyncHealth(client:SupabaseClient):Promise<SyncHealth>{
  if(error||!data||typeof data!=='object')throw invalid();
  const value=data as SyncHealth;
  const timestamp=(at:unknown)=>at===null||typeof at==='string'&&Number.isFinite(Date.parse(at));
+ const integrityEvidence=(row:{source?:string|null;affected_count?:number|null})=>
+  (row.source==null||typeof row.source==='string')&&
+  (row.affected_count==null||Number.isSafeInteger(row.affected_count)&&row.affected_count>0);
  if(!value.checked_at||!timestamp(value.checked_at)||!Array.isArray(value.states)||!Array.isArray(value.maintenance)||!value.live||typeof value.live.has_error!=='boolean'||typeof value.live.running!=='boolean'||!timestamp(value.live.last_attempted_at)||!timestamp(value.live.last_succeeded_at)||!Array.isArray(value.live.leagues)||value.live.leagues.length!==2)throw invalid();
- if(value.maintenance.some(issue=>!issue||!['kleague','kleague2'].includes(issue.league_id)||!Number.isSafeInteger(issue.season)||!['history','post_match'].includes(issue.kind)||!['BLOCKED','ERROR'].includes(issue.state)||(issue.reason_code!==null&&(typeof issue.reason_code!=='string'||!/^[_A-Z]+$/.test(issue.reason_code)))))throw invalid();
+ if(value.maintenance.some(issue=>!issue||!['kleague','kleague2'].includes(issue.league_id)||!Number.isSafeInteger(issue.season)||!['history','post_match'].includes(issue.kind)||!['BLOCKED','ERROR'].includes(issue.state)||(issue.reason_code!==null&&(typeof issue.reason_code!=='string'||!/^[_A-Z]+$/.test(issue.reason_code)))||!integrityEvidence(issue)))throw invalid();
  cronRows(value.jobs);
- if(value.states.some(row=>!row||typeof row.sync_key!=='string'||!timestamp(row.last_attempted_at)||!timestamp(row.last_succeeded_at)||(row.last_error!==null&&typeof row.last_error!=='string')))throw invalid();
+ if(value.states.some(row=>!row||typeof row.sync_key!=='string'||!timestamp(row.last_attempted_at)||!timestamp(row.last_succeeded_at)||(row.last_error!==null&&typeof row.last_error!=='string')||!integrityEvidence(row)))throw invalid();
+ const workers=value.worker_states;
+ if(workers!==undefined){
+  if(!Array.isArray(workers)||workers.some(row=>!row||typeof row.job_name!=='string'||!/^[-a-z0-9_]{1,200}$/.test(row.job_name)||
+   !['kleague','kleague2'].includes(row.league_id)||!['SUCCEEDED','FAILED','PENDING'].includes(row.state)||
+   (row.reason_code!==null&&(typeof row.reason_code!=='string'||!/^[_A-Z0-9]+$/.test(row.reason_code)))||!timestamp(row.last_succeeded_at))||
+   new Set(workers.map(row=>`${row.job_name}:${row.league_id}`)).size!==workers.length)throw invalid();
+ }
  const disagreements=value.provider_disagreements;
  if(disagreements!==undefined&&(!Array.isArray(disagreements)||disagreements.some(row=>!row||!['kleague','kleague2'].includes(row.league_id)||!Number.isSafeInteger(row.affected_count)||row.affected_count<1)||new Set(disagreements.map(row=>row.league_id)).size!==disagreements.length))throw invalid();
  const seen=new Set<string>();

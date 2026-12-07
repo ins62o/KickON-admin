@@ -101,6 +101,38 @@ test('non-live lights name scheduler evidence separately and report current data
  health.states[0].last_error=null;assert.equal(automaticSyncLight(squad,health).tone,'gray');
  health.states[0].last_succeeded_at=at;assert.equal(automaticSyncLight(squad,health).label,'갱신 성공');
 });
+test('fixture and standings jobs need a successful downstream result for both leagues',()=>{
+ for(const job_name of ['kickon-current-season-fixture-refresh','kickon-league-standings-refresh-v1']){
+  const refresh={...job,job_name},health=snapshot();
+  assert.equal(automaticSyncLight(refresh,health).label,'갱신 확인 불가');
+  const success={job_name,league_id:'kleague' as const,state:'SUCCEEDED' as const,reason_code:null,last_succeeded_at:at};
+  health.worker_states=[success];
+  assert.equal(automaticSyncLight(refresh,health).label,'갱신 확인 중');
+  health.worker_states.push({...success,league_id:'kleague2',state:'PENDING',reason_code:'PROVIDER_SEASON_PENDING',last_succeeded_at:old});
+  assert.match(automaticSyncLight(refresh,health).detail,/K리그 2.*공급자 시즌/);
+  health.worker_states[1]={...success,league_id:'kleague2',last_succeeded_at:null};
+  assert.equal(automaticSyncLight(refresh,health).label,'갱신 확인 중');
+  health.worker_states[1]={...success,league_id:'kleague2',last_succeeded_at:old};
+  assert.equal(automaticSyncLight(refresh,health).label,'갱신 성공');
+  assert.equal(automaticSyncLight({...refresh,last_status:'failed'},health).label,'예약 오류');
+  assert.equal(automaticSyncLight({...refresh,active:false},health).label,'중단됨');
+  health.worker_states[1]={...success,league_id:'kleague2',state:'FAILED',reason_code:'FIXTURE_EVIDENCE_INVALID',last_succeeded_at:old};
+  assert.equal(automaticSyncLight(refresh,health).label,'갱신 오류');
+  assert.match(automaticSyncLight(refresh,health).detail,/K리그 2.*일정 근거/);
+  assert.equal(automaticSyncErrors([refresh],health).count,1);
+ }
+});
+test('data integrity issues explain the impacted data and do not mislabel push retention',()=>{
+ const health=snapshot(),post={...job,job_name:'kickon-post-match-football-sync'},cleanup={...job,job_name:'kickon-push-history-retention'};
+ health.maintenance=[
+  {league_id:'kleague',season:2026,kind:'post_match',state:'ERROR',reason_code:'GOAL_EVENTS_INCOMPLETE',source:'data_integrity',affected_count:2},
+  {league_id:'kleague2',season:2026,kind:'history',state:'BLOCKED',reason_code:'PROVIDER_SEASON_ERROR',source:'data_integrity',affected_count:3},
+ ];
+ const status=automaticSyncLight(post,health);
+ assert.equal(status.label,'데이터 정합성 오류');
+ assert.match(status.detail,/K리그 1.*2건.*득점 기록/);
+ assert.equal(automaticSyncLight(cleanup,health).label,'예약 정상');
+});
 test('old unresolved errors and maintenance blocks survive new successful scheduler calls',()=>{
  const health=snapshot(),post={...job,job_name:'kickon-post-match-football-sync'};
  health.jobs=[post];health.states=[{sync_key:'sportmonks-post-match:2026:kleague',season:2026,league_id:'kleague',last_attempted_at:old,last_succeeded_at:'2026-10-17T00:00:00Z',last_error:'SYNC_ERROR'}];
@@ -124,8 +156,9 @@ test('provider disagreements warn only for club season stats and never hide a re
  assert.equal(automaticSyncErrors([metrics],health).count,0);
  assert.equal(automaticSyncLight(squad,health).tone,'green');
  assert.equal(automaticSyncLight({...metrics,last_status:'failed'},health).tone,'red');
- health.states=[{sync_key:'team-metrics:integrity:2026:kleague2',season:2026,league_id:'kleague2',last_attempted_at:null,last_succeeded_at:null,last_error:'PLAYER_STATS_PROJECTION_MISMATCH'}];
- assert.equal(automaticSyncLight(metrics,health).tone,'red');
+ health.states=[{sync_key:'team-metrics:integrity:2026:kleague2',season:2026,league_id:'kleague2',last_attempted_at:null,last_succeeded_at:null,last_error:'PLAYER_STATS_PROJECTION_MISMATCH',source:'data_integrity',affected_count:5}];
+ assert.equal(automaticSyncLight(metrics,health).label,'데이터 정합성 오류');
+ assert.match(automaticSyncLight(metrics,health).detail,/K리그 2.*5건.*선수 기록/);
  assert.equal(automaticSyncErrors([metrics],health).count,1);
 });
 test('health RPC validates evidence and keeps denied, missing or malformed responses unknown',async()=>{
@@ -133,6 +166,12 @@ test('health RPC validates evidence and keeps denied, missing or malformed respo
  assert.deepEqual(await readSyncHealth(client(snapshot())),snapshot());
  const warning={...snapshot(),provider_disagreements:[{league_id:'kleague',affected_count:13}]};
  assert.deepEqual(await readSyncHealth(client(warning)),warning);
+ const worker={job_name:'kickon-current-season-fixture-refresh',league_id:'kleague',state:'PENDING',reason_code:'REQUEST_ABANDONED',last_succeeded_at:null};
+ const withWorker={...snapshot(),worker_states:[worker]};
+ assert.deepEqual(await readSyncHealth(client(withWorker)),withWorker);
+ for(const worker_states of [null,[worker,worker],[{...worker,league_id:'unknown'}],[{...worker,state:'RUNNING'}],[{...worker,last_succeeded_at:'invalid'}]]){
+  await assert.rejects(readSyncHealth(client({...snapshot(),worker_states})),/확인/);
+ }
  for(const disagreement of [null,[{league_id:'other',affected_count:1}],[{league_id:'kleague',affected_count:0}],[...warning.provider_disagreements,...warning.provider_disagreements]])await assert.rejects(readSyncHealth(client({...warning,provider_disagreements:disagreement})),/확인/);
  for(const data of [null,{}, {...snapshot(),checked_at:'invalid'},{...snapshot(),live:{...snapshot().live,leagues:[league,league]}},{...snapshot(),live:{...snapshot().live,leagues:[league,{...league,league_id:'kleague2',lineup_targets:null}]}}])await assert.rejects(readSyncHealth(client(data)),/확인/);
  await assert.rejects(readSyncHealth(client(snapshot(),{message:'denied'})),/확인/);
