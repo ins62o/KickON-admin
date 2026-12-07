@@ -340,7 +340,7 @@ main:focus, h2:focus { outline: none; }
 .login-submit svg { flex-shrink:0; }
 .login-screen .login-submit:disabled { background:var(--admin-inset); color:var(--admin-muted); cursor:wait; }
 .spinner-icon { flex-shrink:0; animation:spinner-rotate 1s linear infinite; }
-.loading-spinner { display:grid; place-items:center; min-height:clamp(160px,28vh,240px); color:var(--admin-accent-ink); }
+.loading-spinner { display:grid; place-items:center; min-height:clamp(160px,28vh,240px); color:var(--admin-primary); }
 .loading-spinner[data-variant="page"] { min-height:clamp(240px,50vh,420px); }
 .login-permission-note { display:flex; align-items:center; justify-content:center; gap:var(--space-2); margin:var(--space-6) 0 0; color:var(--admin-quiet); font-size:12px; line-height:1.6; }
 .login-permission-note svg { flex-shrink:0; }
