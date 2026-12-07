@@ -1154,6 +1154,8 @@ async function auditDropdowns(page,scope){
   await toast.getByRole('button',{name:'알림 닫기',exact:true}).click();
   await toast.waitFor({state:'hidden'});
   assert.equal(await dialog.isVisible(),true);
+  await dialog.getByRole('button',{name:'변경 내용 확인',exact:true}).click();
+  await toast.getByRole('alert').waitFor();
   assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
  },{page:'data',tab:'teams',role:'super_admin',initial:{monitoring:true,environment:'production'}});
  await run(browser,'Club standings viewers can inspect full details without mutation controls',async page=>{

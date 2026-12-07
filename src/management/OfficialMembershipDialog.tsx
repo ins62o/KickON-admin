@@ -1,14 +1,16 @@
-import {useState} from 'react';
+import {useCallback,useState} from 'react';
 import {authClient} from '../auth/client';
+import {Toast} from '../components/Toast';
 import {SEASON} from './model';
 import {applyOfficialMemberships,parseOfficialMemberships} from './official-memberships';
-import {Dialog,Feedback} from './WorkspaceUI';
+import {Dialog} from './WorkspaceUI';
 
 export function OfficialMembershipDialog({teamName,onClose,onSaved}:{teamName:(id:string)=>string;onClose:()=>void;onSaved:(message:string)=>void}){
   const [input,setInput]=useState('');
   const [bundle,setBundle]=useState<ReturnType<typeof parseOfficialMemberships>|null>(null);
   const [pending,setPending]=useState(false);
   const [error,setError]=useState('');
+  const clearError=useCallback(()=>setError(''),[]);
   const review=()=>{
     setError('');
     try{setBundle(parseOfficialMemberships(input,SEASON));}
@@ -46,7 +48,7 @@ export function OfficialMembershipDialog({teamName,onClose,onSaved}:{teamName:(i
         <label>공식 선수단 확인 자료<input type="file" accept=".json,application/json" onChange={event=>{const file=event.target.files?.[0];if(file)void openFile(file);}}/></label>
         <label>확인 자료 붙여넣기<textarea rows={4} maxLength={150_000} spellCheck={false} value={input} onChange={event=>setInput(event.target.value)}/></label>
       </>}
-      <Feedback message={error}/>
+      {error?<Toast key={error} message={error} onDismiss={clearError}/>:null}
       <div className="dialog-actions">
         {bundle?<><button type="button" className="secondary-button" disabled={pending} onClick={()=>{setBundle(null);setError('');}}>자료 수정</button>
           <button type="button" className="primary-button" disabled={pending} onClick={()=>void save()}>{pending?'반영 중':`${bundle.players.length}명 소속 반영`}</button></>:
