@@ -34,6 +34,12 @@ async function dataTab(page,name){
 }
 async function closeDialog(page){await page.getByRole('dialog').getByRole('button',{name:'닫기',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});}
 async function openFixture(page,index=0,edit=false){await page.locator('.fixture-schedule-table tbody tr').nth(index).locator('td').last().click();const modal=page.getByRole('dialog',{name:'경기 일정 정보',exact:true});await modal.waitFor();if(edit)await modal.getByRole('button',{name:'일정 수정',exact:true}).click();return modal;}
+async function openDashboardPostMatch(page){
+ await page.getByRole('button',{name:'경기 후 데이터 갱신 예약 작업 정보',exact:true}).click();
+ const modal=page.getByRole('dialog',{name:'경기 후 데이터 갱신',exact:true});
+ await modal.waitFor();
+ return modal;
+}
 async function run(browser,name,callback,options={}){
  if(process.env.QA_FILTER&&!new RegExp(process.env.QA_FILTER).test(name))return;
  const context=await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:'reduce',acceptDownloads:true,...options.context});
@@ -281,18 +287,21 @@ async function auditDropdowns(page,scope){
   const period=page.getByRole('combobox',{name:'이용 추이 기간: 최근 7일',exact:true});await period.focus();await page.keyboard.press('ArrowDown');await page.keyboard.press('End');await page.keyboard.press('Enter');assert.equal(await page.getByRole('combobox',{name:'이용 추이 기간: 최근 30일',exact:true}).count(),1);assert.equal(await page.locator('.line-day').count(),30);
   const sync=page.locator('.sync-panel');
   const heading=sync.getByRole('heading',{name:'예약 작업',exact:true});
+  const summary=sync.getByRole('group',{name:'예약 작업 요약',exact:true});
   await heading.waitFor();
-  await sync.getByText('수집 오류',{exact:true}).waitFor();
+  await summary.getByText('오류 2개',{exact:true}).waitFor();
   assert.equal(await sync.getByRole('searchbox').count(),0);assert.equal(await sync.getByRole('combobox').count(),0);
   const list=sync.getByRole('list',{name:'예약 작업 목록',exact:true});
   const rows=list.getByRole('listitem');
   assert.equal(await rows.count(),7);
-  const statuses=(await rows.locator('.dashboard-cron-status').allTextContents()).map(value=>value.replace('현재 상태','').trim());
-  assert.deepEqual(new Set(statuses.slice(0,2)),new Set(['실행 지연','수집 오류']));
-  assert.deepEqual(statuses.slice(2),['확인 불가','중단됨','예약 정상','예약 정상','예약 정상']);
-  const summary=sync.getByRole('group',{name:'예약 작업 요약',exact:true});
+  const statuses=await rows.locator('.dashboard-cron-status .seed-badge__label').allTextContents();
+  assert.deepEqual(statuses,['오류','오류','주의','주의','정상','정상','정상']);
+  const names=await rows.locator('.dashboard-cron-job-name button').allTextContents();
+  assert.deepEqual(names.slice(0,4),['경기 후 데이터 갱신','서버 자원 수집','선수단 재시도','구단 시즌 통계']);
+  assert.equal(await rows.nth(1).getAttribute('title'),'최근 서버 자원 수집에서 연결 실패를 기록했어요');
+  assert.equal(await rows.nth(2).getAttribute('title'),'자동 실행이 꺼져 있어요');
   const totals=summary.locator(':scope > *');
-  assert.deepEqual((await totals.allTextContents()).map(value=>value.replace(/\s+/g,' ').trim()),['경고 2개','주의 1개']);
+  assert.deepEqual((await totals.allTextContents()).map(value=>value.replace(/\s+/g,' ').trim()),['오류 2개','주의 2개']);
   assert.deepEqual(await totals.evaluateAll(nodes=>nodes.map(node=>node.tagName)),['SPAN','SPAN']);
   assert.equal(await summary.locator('svg').count(),0);
   assert.ok(await summary.evaluate(el=>[el,...el.children].every(node=>{
@@ -338,16 +347,13 @@ async function auditDropdowns(page,scope){
   const rows=list.getByRole('listitem');
   const summary=sync.getByRole('group',{name:'예약 작업 요약',exact:true});
   const watchdog=sync.getByRole('button',{name:'푸시 발송 감시 예약 작업 정보',exact:true});
-  await sync.getByText('수집 오류',{exact:true}).waitFor();
+  await summary.getByText('오류 3개',{exact:true}).waitFor();
   assert.equal(await rows.count(),16);
   assert.equal(await watchdog.count(),0);
   await sync.getByRole('button',{name:'선수단 재시도 예약 작업 정보',exact:true}).waitFor();
-  await summary.getByText('경고 3개',{exact:true}).waitFor();
-  await summary.getByText('주의 3개',{exact:true}).waitFor();
-  const statuses=(await rows.locator('.dashboard-cron-status').allTextContents()).map(value=>value.replace('현재 상태','').trim());
-  assert.deepEqual(new Set(statuses.slice(0,3)),new Set(['실행 지연','수집 오류','데이터 정합성 오류']));
-  assert.deepEqual(statuses.slice(3,7),['확인 불가','갱신 확인 불가','갱신 확인 불가','중단됨']);
-  assert.ok(statuses.slice(7).every(status=>status==='예약 정상'));
+  await summary.getByText('주의 4개',{exact:true}).waitFor();
+  const statuses=await rows.locator('.dashboard-cron-status .seed-badge__label').allTextContents();
+  assert.deepEqual(statuses,['오류','오류','오류','주의','주의','주의','주의',...Array(9).fill('정상')]);
   for(const width of [1440,1140,390,320]){
    await page.setViewportSize({width,height:1000});
    const boxes=await rows.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
@@ -383,25 +389,35 @@ async function auditDropdowns(page,scope){
   await menu(page,'대시보드').click();
   await watchdog.waitFor();
   assert.equal(await rows.count(),17);
-  await summary.getByText('경고 3개',{exact:true}).waitFor();
-  await summary.getByText('주의 3개',{exact:true}).waitFor();
+  await summary.getByText('오류 3개',{exact:true}).waitFor();
+  await summary.getByText('주의 4개',{exact:true}).waitFor();
+  const activeWatchdog=rows.filter({has:page.getByRole('button',{name:'푸시 발송 감시 예약 작업 정보',exact:true})});
+  assert.equal(await activeWatchdog.locator('.dashboard-cron-status .seed-badge__label').textContent(),'정상');
   assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
  },{initial:{dashboardJobs:true,dashboardJobsGrid:true,monitoring:'dashboard-jobs'}});
  await run(browser,'Dashboard scheduled jobs show only nonzero counts',async page=>{
   const sync=page.locator('.sync-panel');
   const summary=sync.getByRole('group',{name:'예약 작업 요약',exact:true});
-  await sync.getByText('공급자 불일치',{exact:true}).waitFor();
+  const trigger=page.getByRole('button',{name:'구단 시즌 통계 예약 작업 정보',exact:true});
+  const row=sync.getByRole('listitem').filter({has:trigger});
+  await row.getByText('주의',{exact:true}).waitFor();
+  assert.match(await row.getAttribute('title'),/공식 기록과 앱은 일치하고 공급자 기록이 달라요/);
   assert.deepEqual(await summary.locator('span').allTextContents(),['주의 1개']);
+  await trigger.click();
+  await page.getByRole('dialog',{name:'구단 시즌 통계',exact:true}).getByText('공급자 불일치',{exact:true}).waitFor();
+  await closeDialog(page);
   await page.evaluate(()=>{window.qa.providerProjectionMissing=true;});
   await page.locator('.dashboard-title-row').getByRole('button',{name:'새로고침',exact:true}).click();
-  await sync.getByText('데이터 정합성 오류',{exact:true}).waitFor();
-  assert.deepEqual(await summary.locator('span').allTextContents(),['경고 1개']);
+  await row.getByText('오류',{exact:true}).waitFor();
+  assert.match(await row.getAttribute('title'),/선수 기록이 화면의 집계와 일치하지 않아요/);
+  assert.deepEqual(await summary.locator('span').allTextContents(),['오류 1개']);
  },{initial:{providerStats:2}});
  await run(browser,'Dashboard scheduled jobs omit the summary when all jobs are healthy',async page=>{
   const sync=page.locator('.sync-panel');
   const rows=sync.getByRole('list',{name:'예약 작업 목록',exact:true}).getByRole('listitem');
   await rows.first().waitFor();
   assert.equal(await rows.count(),13);
+  assert.deepEqual(await rows.locator('.dashboard-cron-status .seed-badge__label').allTextContents(),Array(13).fill('정상'));
   assert.equal(await sync.getByRole('group',{name:'예약 작업 요약',exact:true}).count(),0);
  },{initial:{syncPagination:true}});
  await run(browser,'Dashboard scheduled jobs distinguish failed reads, empty results and recovered rows',async page=>{
@@ -990,7 +1006,7 @@ async function auditDropdowns(page,scope){
  },{page:'data',tab:'push',initial:{monitoring:true,pushMetricDetails:true}});
  await run(browser,'Post-match retry verifies a single request, keeps the modal accessible and does not claim queued work is resolved',async page=>{
   let release;const gate=new Promise(resolve=>{release=resolve;});const requests=[];
-  await page.route('**/api/admin/sync-retry',async route=>{requests.push(route.request().postDataJSON());await gate;await route.fulfill({status:202,json:{status:'queued',message:'재시도를 요청했어요 실제 처리가 완료되면 상태가 자동으로 바뀝니다'}});});
+  await page.route('**/api/admin/sync-retry',async route=>{requests.push(route.request().postDataJSON());await gate;await route.fulfill({status:202,json:{status:'queued',results:[{league:'kleague',status:'queued',runId:'10000000-0000-4000-8000-000000000001'},{league:'kleague2',status:'queued',runId:'10000000-0000-4000-8000-000000000002'}],message:'재시도를 요청했어요 실제 처리가 완료되면 상태가 자동으로 바뀝니다'}});});
   await ready(page);await page.getByRole('button',{name:'경기 후 데이터 갱신 자동 동기화 정보',exact:true}).click();
   const modal=page.getByRole('dialog',{name:'경기 후 데이터 갱신',exact:true});await modal.getByRole('button',{name:'재시도',exact:true}).click();
   await modal.getByRole('button',{name:'재시도 요청 중',exact:true}).waitFor();assert.equal(await modal.getByRole('button',{name:'닫기',exact:true}).isDisabled(),true);
@@ -1001,6 +1017,157 @@ async function auditDropdowns(page,scope){
  for(const [name,options] of [['viewer',{role:'viewer',environment:'production'}],['development',{role:'admin',environment:'development'}]])await run(browser,`Post-match retry ${name} cannot request production recovery`,async page=>{
   await ready(page);await page.getByRole('button',{name:'경기 후 데이터 갱신 자동 동기화 정보',exact:true}).click();const modal=page.getByRole('dialog');assert.equal(await modal.getByRole('button',{name:'재시도',exact:true}).count(),0);assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
  },{page:'data',tab:'sync',role:options.role,initial:{monitoring:true,automationAudit:true,persistentSyncErrors:true,environment:options.environment}});
+ await run(browser,'Post-match dashboard retry requires matched execution history and fresh same-scope health',async page=>{
+  const requests=[];
+  const runId='10000000-0000-4000-8000-000000000001';
+  const queuedRun={id:`run:${runId}`,job_key:'kickon-post-match-football-sync',source:'run',status:'queued',
+   started_at:new Date().toISOString(),finished_at:null,last_succeeded_at:null,message:null,season:2026,
+   league_id:'kleague',target_id:'kleague',trigger_type:'retry',counts:null,quarantines:[]};
+  await page.route('**/api/admin/sync-retry',async route=>{
+   requests.push(route.request().postDataJSON());
+   await page.evaluate(run=>{window.qa.postMatchHistory=[run];},queuedRun);
+   await route.fulfill({status:202,json:{status:'queued',results:[{league:'kleague',status:'queued',runId}],message:'재시도를 요청했어요 실제 처리가 완료되면 상태가 자동으로 바뀝니다'}});
+  });
+  const modal=await openDashboardPostMatch(page);
+  const scope=modal.getByRole('region',{name:'원인 및 영향 범위',exact:true});
+  await scope.getByText('공급자의 경기 종료 확인이 필요해요',{exact:true}).waitFor();
+  assert.equal(await scope.getByText('K리그 1 · 2026시즌 · 2건',{exact:true}).count(),1);
+  await modal.getByRole('button',{name:'재시도',exact:true}).click();
+  await modal.getByRole('alert').filter({hasText:'재시도를 요청했어요'}).waitFor();
+  const history=modal.getByRole('region',{name:'실행 기록',exact:true});
+  for(const label of ['최근 예약 실행','최근 실제 처리 시도','최근 실제 처리 성공']){
+   await history.getByText(label,{exact:true}).waitFor();
+  }
+  const action=modal.getByRole('region',{name:'조치 결과',exact:true});
+  const pending=action.getByRole('status').getByText('처리 확인 중',{exact:true});
+  const unknown=action.getByRole('status').getByText('결과 확인 필요',{exact:true});
+  const verified=action.getByRole('status').getByText('복구 확인',{exact:true});
+  await pending.waitFor();
+  const finishedAt=new Date().toISOString();
+  const matchingRun={...queuedRun,status:'succeeded',finished_at:finishedAt,counts:{inserted:null,updated:2,skipped:null,failed:null}};
+  const sameScope={league_id:'kleague',season:2026,kind:'post_match',state:'BLOCKED',reason_code:'PROVIDER_FINISHED_REQUIRED',affected_count:2};
+  const otherScope={...sameScope,league_id:'kleague2'};
+  const check=async(history,maintenance,checkedAt=new Date().toISOString())=>{
+   const prior=await page.evaluate(({history,maintenance,checkedAt})=>{
+    window.qa.postMatchHistory=history;window.qa.postMatchMaintenance=maintenance;window.qa.postMatchCheckedAt=checkedAt;
+    return ['syncHealth','syncHistory'].map(name=>window.qa.reads.filter(row=>row.name===name).length);
+   },{history,maintenance,checkedAt});
+   const verify=action.getByRole('button',{name:'상태 다시 확인',exact:true});
+   await verify.click();
+   await page.waitForFunction(prior=>['syncHealth','syncHistory'].every((name,index)=>window.qa.reads.filter(row=>row.name===name).length>prior[index]),prior);
+   await scope.locator(`time[datetime="${checkedAt}"]`).waitFor();
+   await action.locator('button:enabled').filter({hasText:/^상태 다시 확인$/}).waitFor();
+  };
+  await check([{...matchingRun,id:'run:10000000-0000-4000-8000-000000000009'}],[otherScope]);
+  await unknown.waitFor();
+  assert.equal(await pending.count(),0);
+  assert.equal(await verified.count(),0);
+  await check([matchingRun],[sameScope,otherScope]);
+  assert.equal(await pending.isVisible(),true);
+  assert.equal(await verified.count(),0);
+  await check([matchingRun],[otherScope],new Date(Date.parse(finishedAt)-1000).toISOString());
+  assert.equal(await pending.isVisible(),true);
+  assert.equal(await verified.count(),0);
+  await check([matchingRun],[otherScope]);
+  await verified.waitFor();
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].environment,'production');
+  assert.equal(requests[0].jobName,'kickon-post-match-football-sync');
+ },{role:'operator',initial:{monitoring:true,postMatchIncident:'retry',environment:'production'},context:{viewport:{width:390,height:1000}}});
+ await run(browser,'Post-match dashboard retry failure can be checked without sending another request',async page=>{
+  const requests=[];
+  await page.route('**/api/admin/sync-retry',async route=>{
+   requests.push(route.request().postDataJSON());
+   await route.fulfill({status:503,json:{error:'QA 요청 결과를 확인할 수 없어요'}});
+  });
+  const modal=await openDashboardPostMatch(page);
+  await modal.getByRole('button',{name:'재시도',exact:true}).click();
+  const unknown=modal.getByText('결과 확인 필요',{exact:true});
+  await unknown.waitFor();
+  const reads=await page.evaluate(()=>{
+   window.qa.postMatchMaintenance=[];
+   return ['syncHealth','syncHistory'].map(name=>window.qa.reads.filter(row=>row.name===name).length);
+  });
+  await modal.getByRole('button',{name:'상태 다시 확인',exact:true}).click();
+  await page.waitForFunction(reads=>['syncHealth','syncHistory'].every((name,index)=>window.qa.reads.filter(row=>row.name===name).length>reads[index]),reads);
+  await ready(page);
+  assert.equal(await unknown.isVisible(),true);
+  assert.equal(await modal.getByText('복구 확인',{exact:true}).count(),0);
+  assert.equal(requests.length,1);
+ },{initial:{monitoring:true,postMatchIncident:'retry',environment:'production'}});
+ await run(browser,'Post-match dashboard goal repair compares three official matches before and after one confirmation',async page=>{
+  const requests=[];
+  let release;
+  const verification=new Promise(resolve=>{release=resolve;});
+  await page.route('**/api/admin/sync-goal-repair',async route=>{
+   const index=requests.push(route.request().postDataJSON())-1;
+   if(index===2)await verification;
+   const status=['ready','repaired','already_repaired'][index];
+   await route.fulfill({status:200,json:{status,fixtureCount:3,goalCount:6}});
+  });
+  const modal=await openDashboardPostMatch(page);
+  const comparison=modal.getByRole('region',{name:'득점 기록 확인',exact:true});
+  assert.equal(await comparison.count(),0);
+  await modal.getByRole('button',{name:'득점 기록 보완 범위 확인',exact:true}).click();
+  const confirm=modal.getByRole('button',{name:'3경기 득점 기록 보완',exact:true});
+  await confirm.waitFor();
+  for(const match of ['대구 FC 1 : 1 화성 FC','서울 이랜드 1 : 1 부산 아이파크','서울 이랜드 0 : 2 대구 FC']){
+   await comparison.getByText(match,{exact:true}).waitFor();
+  }
+  assert.equal(await comparison.getByText('앱 득점 기록 0 / 2건',{exact:true}).count(),3);
+  const recovered=modal.getByText('복구 확인',{exact:true});
+  try{
+   await Promise.all([
+    page.waitForRequest(request=>new URL(request.url()).pathname==='/api/admin/sync-goal-repair'&&request.postDataJSON().confirmed===false),
+    confirm.click(),
+   ]);
+   await modal.getByText('처리 확인 중',{exact:true}).first().waitFor();
+   assert.equal(await recovered.count(),0);
+   assert.equal(await comparison.getByText('앱 득점 기록 0 / 2건',{exact:true}).count(),0);
+   assert.equal(await comparison.getByText('앱 득점 기록 2 / 2건',{exact:true}).count(),0);
+   await page.evaluate(()=>{window.qa.postMatchMaintenance=[];});
+  }finally{release();}
+  await recovered.waitFor();
+  assert.equal(await comparison.getByText('앱 득점 기록 2 / 2건',{exact:true}).count(),3);
+  assert.deepEqual(requests.map(request=>request.confirmed),[false,true,false]);
+  assert.ok(requests.every(request=>request.requestId===requests[0].requestId&&request.environment==='production'));
+ },{role:'super_admin',initial:{monitoring:true,postMatchIncident:'goals',environment:'production'}});
+ await run(browser,'Post-match dashboard checks an uncertain goal repair without confirming twice',async page=>{
+  const requests=[];
+  await page.route('**/api/admin/sync-goal-repair',async route=>{
+   const index=requests.push(route.request().postDataJSON())-1;
+   if(index===1){
+    await route.fulfill({status:503,json:{error:'QA 저장 여부를 확인할 수 없어요'}});
+    return;
+   }
+   await route.fulfill({status:200,json:{status:index===0?'ready':'already_repaired',fixtureCount:3,goalCount:6}});
+  });
+  const modal=await openDashboardPostMatch(page);
+  await modal.getByRole('button',{name:'득점 기록 보완 범위 확인',exact:true}).click();
+  const confirm=modal.getByRole('button',{name:'3경기 득점 기록 보완',exact:true});
+  await confirm.click();
+  await modal.getByText('결과 확인 필요',{exact:true}).waitFor();
+  assert.equal(await confirm.count(),0);
+  assert.equal(await modal.getByText('복구 확인',{exact:true}).count(),0);
+  assert.equal(await modal.getByText('앱 득점 기록 0 / 2건',{exact:true}).count(),0);
+  await modal.getByRole('alert').filter({hasText:'보완 결과를 확인하지 못했어요'}).waitFor();
+  await page.evaluate(()=>{window.qa.postMatchMaintenance=[];});
+  await modal.getByRole('button',{name:'상태 다시 확인',exact:true}).click();
+  await modal.getByText('복구 확인',{exact:true}).waitFor();
+  const comparison=modal.getByRole('region',{name:'득점 기록 확인',exact:true});
+  assert.equal(await comparison.getByText('앱 득점 기록 2 / 2건',{exact:true}).count(),3);
+  assert.deepEqual(requests.map(request=>request.confirmed),[false,true,false]);
+  assert.ok(requests.every(request=>request.requestId===requests[0].requestId&&request.environment==='production'));
+  await modal.getByRole('region',{name:'조치 결과',exact:true}).scrollIntoViewIfNeeded();
+  await modal.screenshot({path:path.join(artifacts,'post-match-goal-recovery-mobile.png')});
+ },{role:'admin',initial:{monitoring:true,postMatchIncident:'goals',environment:'production'},context:{viewport:{width:390,height:1000}}});
+ for(const role of ['viewer','operator'])await run(browser,`Post-match dashboard ${role} cannot repair goal records`,async page=>{
+  const modal=await openDashboardPostMatch(page);
+  await modal.getByRole('heading',{name:'원인 및 영향 범위',exact:true}).waitFor();
+  assert.equal(await modal.getByRole('button',{name:'득점 기록 보완 범위 확인',exact:true}).count(),0);
+  if(role==='viewer')assert.equal(await modal.getByRole('button',{name:'재시도',exact:true}).count(),0);
+  assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
+ },{role,initial:{postMatchIncident:'goals',environment:'production'}});
  await run(browser,'Persistent sync blocks remain visible despite zero cron failures and health errors never display zero',async page=>{
   await ready(page);const card=page.getByRole('button',{name:'오류 작업 목록 보기',exact:true});await card.locator('strong > span[aria-hidden="true"]').filter({hasText:/^1$/}).waitFor();
   assert.equal(await page.getByText('24시간 호출 오류',{exact:true}).count(),0);
@@ -1158,7 +1325,7 @@ async function auditDropdowns(page,scope){
   await modal.waitFor({state:'hidden'});
   assert.equal(await trigger.evaluate(el=>document.activeElement===el),true);
   assert.equal(await page.evaluate(()=>window.qa.writes.length),0);
- },{theme,role:'super_admin',initial:{dashboardJobs:true,environment:'production'}});
+ },{theme,role:'viewer',initial:{dashboardJobs:true,environment:'production'}});
  for(const theme of ['light','dark'])await run(browser,`Fixture all leagues ${theme} start in date order across divisions without a shared round filter`,async page=>{
   await ready(page);await dataTab(page,'경기 일정');await ready(page);await page.getByRole('combobox',{name:'리그: 전체 리그',exact:true}).waitFor();assert.deepEqual(await statValues(page),['20경기','3경기','0경기','0경기']);assert.equal(await page.getByRole('combobox',{name:/^라운드:/}).count(),0);const table=page.locator('.fixture-schedule-table');assert.equal(await table.locator('tbody tr').count(),15);await page.getByRole('button',{name:'다음',exact:true}).click();await ready(page);assert.deepEqual(await table.locator('tbody tr td:first-of-type').allTextContents(),['K리그 1','K리그 1','K리그 1','K리그 1','K리그 2']);
   await select(page,'리그','K리그 2');await ready(page);assert.deepEqual(await statValues(page),['1경기','1경기','0경기','0경기']);await page.getByRole('combobox',{name:'라운드: 전체 라운드',exact:true}).waitFor();await select(page,'라운드','7라운드');await select(page,'구단','수원 삼성');await ready(page);await select(page,'리그','전체 리그');await ready(page);assert.equal(await page.getByRole('combobox',{name:/^라운드:/}).count(),0);assert.equal(await page.getByRole('combobox',{name:'구단: 전체 구단',exact:true}).count(),1);assert.equal(await page.getByRole('button',{name:'이전',exact:true}).isDisabled(),true);const last=await page.evaluate(()=>window.qa.reads.filter(row=>row.name==='fixtures').at(-1).args);assert.equal(last.league,'all');assert.equal(last.round,'all');assert.equal(last.page,1);assert.equal(await page.evaluate(()=>window.qa.writes.length),0);

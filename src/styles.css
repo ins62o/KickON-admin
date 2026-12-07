@@ -43,6 +43,8 @@
 @source "./management/OfficialMembershipDialog.tsx";
 @source "./management/OperationsWorkspace.tsx";
 @source "./management/PlayerDetailDialog.tsx";
+@source "./management/PostMatchEvidence.tsx";
+@source "./management/PostMatchIncident.tsx";
 @source "./management/PushDeliveryDialog.tsx";
 @source "./management/PushDetailPage.tsx";
 @source "./management/PushMetricPanel.tsx";
@@ -77,6 +79,7 @@
 @source "./management/notice-actions.ts";
 @source "./management/official-memberships.ts";
 @source "./management/permissions.ts";
+@source "./management/post-match-recovery.ts";
 @source "./management/push-model.ts";
 @source "./management/push-settings.ts";
 @source "./management/report-detail.ts";

@@ -125,7 +125,7 @@ export function Dashboard({ admin, pending, error, signOut }: { admin: AdminIden
           <Metric {...metricLink("operations","inquiries")} label="1:1 문의" value={data?.metrics.openInquiries ?? null} unit="건" icon={Headset} />
         </section>
         <div className="dashboard-charts"><ActivityChart trend={data?.trend} failed={Boolean(data?.errors.trend)} period={period} onPeriodChange={setPeriod}/>{provider?<ProviderGauge quota={provider.provider} failed={provider.failed}/>:<section className="dashboard-panel provider-panel" aria-labelledby="provider-heading"><div className="panel-heading"><h2 id="provider-heading">스포츠 API 사용량</h2></div><LoadingSpinner label="스포츠 API 사용량 불러오는 중"/></section>}</div>
-        {page==='dashboard'?<LoadBoundary><Suspense fallback={<DashboardJobsLoading/>}><DashboardScheduledJobs/></Suspense></LoadBoundary>:null}
+        {page==='dashboard'?<LoadBoundary><Suspense fallback={<DashboardJobsLoading/>}><DashboardScheduledJobs role={admin.role}/></Suspense></LoadBoundary>:null}
         </>}
         </div>
         <div hidden={page!=="users"}>{usersVisited?<LoadBoundary><Suspense fallback={<UsersWorkspaceFrame/>}><UsersWorkspace active={page==="users"}/></Suspense></LoadBoundary>:null}</div>

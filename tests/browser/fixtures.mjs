@@ -54,6 +54,16 @@ function installManagement(editors,date){
     readSyncHealth:()=>{
       const mode=window.qa.syncHealthMode||'idle',before=new Date(Date.parse(date)-600000).toISOString();
       const liveJob={job_id:1,job_name:'kickon-live-football-sync',schedule:'* * * * *',active:mode!=='off',last_status:'succeeded',last_started_at:date,last_finished_at:date,last_message:'1 row',failure_count_24h:0};
+      if(window.qaInitial?.postMatchIncident){
+        const goals=window.qaInitial.postMatchIncident==='goals';
+        const checked_at=window.qa.postMatchCheckedAt??new Date().toISOString();
+        const job={...liveJob,job_id:2,job_name:'kickon-post-match-football-sync',schedule:'*/5 * * * *',last_started_at:checked_at,last_finished_at:checked_at};
+        const incident={kind:'post_match',state:goals?'ERROR':'BLOCKED',league_id:goals?'kleague2':'kleague',season:2026,
+          reason_code:goals?'GOAL_EVENTS_INCOMPLETE':'PROVIDER_FINISHED_REQUIRED',affected_count:goals?3:2,
+          ...(goals?{source:'data_integrity'}:{})};
+        const maintenance=window.qa.postMatchMaintenance??[incident];
+        return read('syncHealth',{checked_at,jobs:[job],states:[],maintenance,live:{last_attempted_at:null,last_succeeded_at:null,has_error:false,running:false,leagues:[]}});
+      }
       if(window.qaInitial?.dashboardJobs){
         const jobs=window.qa.dashboardJobsEmpty?[]:[
           {...liveJob,job_id:2,job_name:'kickon-team-squad-retry',active:false,last_status:null,last_started_at:null,last_finished_at:null},
@@ -98,7 +108,14 @@ function installManagement(editors,date){
       {sync_key:'team-squad:2026:kleague:team-0',season:2026,league_id:'kleague',last_attempted_at:date,last_succeeded_at:'2026-10-18T00:00:00Z',last_error:'QA 선수단 수집 오류'},
       {sync_key:'team-squad-kleague2-2026-team-5',season:null,league_id:null,last_attempted_at:date,last_succeeded_at:'2026-10-18T00:00:00Z',last_error:null},
     ]:[]),
-    readSyncHistory:(task,page)=>{const rows=(window.qaInitial?.syncPagination||window.qaInitial?.syncOverview||window.qaInitial?.automationAudit)?Array.from({length:23},(_,i)=>({id:`history-${i}`,job_key:i%3===0?'kickon-live-football-sync':i%3===1?'team-squad:2026:kleague:team-0':'team-metrics:2026:kleague',source:i%3===0?'schedule':i%3===1?'run':'state',status:i===1?'partial':i===2?'failed':'succeeded',started_at:new Date(Date.parse(date)-i*60000).toISOString(),finished_at:i%3===2?null:date,last_succeeded_at:i%3===2?(i===2?'2026-10-18T00:00:00Z':date):null,message:i===2?'QA 통계 수집 오류':null,season:i%3===0?null:2026,league_id:i%3===0?null:'kleague',target_id:i%3===1?'team-0':null,trigger_type:i%3===2?null:'cron',counts:i%3===1?{inserted:0,updated:10,skipped:1,failed:0}:null,quarantines:i===1?[{name:'보류 선수',reason:'소속 정보 확인 필요'}]:[]})).filter(row=>!task||task==='live'&&row.job_key.includes('live')||task==='squad'&&row.job_key.includes('squad')||task==='metrics'&&row.job_key.includes('metrics')):[];return read('syncHistory',{total:rows.length,rows:rows.slice((page-1)*10,page*10)},{task,page});},
+    readSyncHistory:(task,page)=>{
+      if(task==='post-match'&&window.qaInitial?.postMatchIncident){
+        const rows=window.qa.postMatchHistory??[];
+        return read('syncHistory',{total:rows.length,rows:rows.slice((page-1)*10,page*10)},{task,page});
+      }
+      const rows=(window.qaInitial?.syncPagination||window.qaInitial?.syncOverview||window.qaInitial?.automationAudit)?Array.from({length:23},(_,i)=>({id:`history-${i}`,job_key:i%3===0?'kickon-live-football-sync':i%3===1?'team-squad:2026:kleague:team-0':'team-metrics:2026:kleague',source:i%3===0?'schedule':i%3===1?'run':'state',status:i===1?'partial':i===2?'failed':'succeeded',started_at:new Date(Date.parse(date)-i*60000).toISOString(),finished_at:i%3===2?null:date,last_succeeded_at:i%3===2?(i===2?'2026-10-18T00:00:00Z':date):null,message:i===2?'QA 통계 수집 오류':null,season:i%3===0?null:2026,league_id:i%3===0?null:'kleague',target_id:i%3===1?'team-0':null,trigger_type:i%3===2?null:'cron',counts:i%3===1?{inserted:0,updated:10,skipped:1,failed:0}:null,quarantines:i===1?[{name:'보류 선수',reason:'소속 정보 확인 필요'}]:[]})).filter(row=>!task||task==='live'&&row.job_key.includes('live')||task==='squad'&&row.job_key.includes('squad')||task==='metrics'&&row.job_key.includes('metrics')):[];
+      return read('syncHistory',{total:rows.length,rows:rows.slice((page-1)*10,page*10)},{task,page});
+    },
     readSyncRuns:()=>read('syncRuns',window.qaInitial?.syncPagination?pagedSyncRuns:window.qaInitial?.syncOverview?[{id:'run-0',job_key:'sync-team-squad',status:'partial',started_at:date,finished_at:date,error_message:null,target_id:'team-0',metadata:{leagueId:'kleague',quarantines:[{playerName:'보류 선수',reason:'소속 정보 확인 필요'}]}}]:[]),
     readClubPlayers:()=>read('clubPlayers',teams.filter(team=>!window.qaInitial?.clubSummary||['team-0','team-1','team-5'].includes(team.id)).flatMap(team=>squad(team.id,Number(team.id.slice(5))>=5&&Number(team.id.slice(5))<9?'kleague2':team.id==='team-9'?'unknown':'kleague'))),
     readTeamPlayers:(teamId,league)=>read('teamPlayers',window.qaInitial?.clubSummary&&!['team-0','team-1','team-5'].includes(teamId)?[]:squad(teamId,league),{teamId,league}),
